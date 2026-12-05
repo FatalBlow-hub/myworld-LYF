@@ -83,7 +83,10 @@ import { hurtPlayer } from '../player/stats/damage';
 import { NetClient } from '../net/Client';
 import { TntGame } from '../ui/panels/TntGame';
 import { PvzPanel } from '../ui/panels/PvzPanel';
-import { LEVELS as PVZ_LEVELS } from '../ui/panels/pvz/data';
+import {
+  LEVELS as PVZ_LEVELS, PlantKind as PvzPlantKind,
+  ALIEN_FROM as PVZ_ALIEN_FROM, WILD_FROM as PVZ_WILD_FROM, LONDON_FROM as PVZ_LONDON_FROM, XIAN_FROM as PVZ_XIAN_FROM,
+} from '../ui/panels/pvz/data';
 import { ENDLESS_BLOCK } from '../world/blocks/tech';
 import { probeAuth } from '../ui/account/Auth';
 
@@ -602,14 +605,24 @@ export class Game {
       progress: () => this.saves.pvzLevel,
       alienProgress: () => this.saves.pvzAlien,
       wildProgress: () => this.saves.pvzWild,
-      bossDone: () => this.saves.pvzLevel >= 30, // 原版BOSS在下标29，打完进度=30
+      londonProgress: () => this.saves.pvzLondon,
+      xianProgress: () => this.saves.pvzXian,
+      sun: () => this.saves.pvzSun,
+      spendSun: (n) => { if (this.saves.pvzSun < n) return false; this.saves.pvzSun -= n; return true; },
+      unlocks: () => this.saves.pvzUnlocks as PvzPlantKind[],
+      onClaim: (k) => { this.saves.pvzUnlocks = [...this.saves.pvzUnlocks, k]; this.saveNow(); },
       onWin: (i, name) => {
         const lv = PVZ_LEVELS[i];
-        if (lv.alien) this.saves.pvzAlien = Math.max(this.saves.pvzAlien, i - 29);       // 30→1 外星1关
-        else if (lv.wild) this.saves.pvzWild = Math.max(this.saves.pvzWild, i - 41);   // 42→1 狂野1关
-        else this.saves.pvzLevel = Math.max(this.saves.pvzLevel, i + 1);
-        if (PVZ_LEVELS[i]?.boss) {
-          const coins = PVZ_LEVELS[i].alien ? 100 : PVZ_LEVELS[i].wild ? 30 : 55; // 外星100/狂野30/原版55
+        // 各世界第一关的下标：和选关/卡片用的是同一组常量，关卡表一挪也不会对不上
+        const base = lv.alien ? PVZ_ALIEN_FROM : lv.wild ? PVZ_WILD_FROM : lv.london ? PVZ_LONDON_FROM : lv.xian ? PVZ_XIAN_FROM : 0;
+        const done = i - base + 1;
+        const progKey = lv.alien ? 'pvzAlien' : lv.wild ? 'pvzWild' : lv.london ? 'pvzLondon' : lv.xian ? 'pvzXian' : 'pvzLevel';
+        const saves = this.saves as unknown as Record<string, number>;
+        saves[progKey] = Math.max(saves[progKey] ?? 0, done);
+        // 阳光罐：每过一关攒阳光，BOSS 关多给；攒够了就能在选关界面领通用植物
+        this.saves.pvzSun += lv.boss ? 50 : 20;
+        if (lv.boss) { // 有 BOSS 的只剩原版/外星/狂野（伦敦、西安 2026-12-05 起没有 BOSS 关，各自的 BOSS 奖励随之取消）
+          const coins = lv.alien ? 100 : lv.wild ? 30 : 55; // 外星100/狂野30/原版55
           this.addCoins(coins);
           this.inventory?.add(ENDLESS_BLOCK, 1);
           this.hud?.showMessage(`通关奖励：${coins} 岛币 + 无尽方块！`, 4);
@@ -618,7 +631,6 @@ export class Game {
         }
         this.saveNow();
       },
-      toast: (t) => this.hud?.showMessage(t, 2),
     });
     this.panels.register({ name: 'give', isOpen: () => this.givePanel!.visible, close: () => this.givePanel!.close() });
     this.panels.register({ name: 'chat', isOpen: () => this.chatPanel!.visible, close: () => this.chatPanel!.close() });
@@ -964,8 +976,9 @@ export class Game {
       this.vehicles.update(dt, this.world, body, this.controller, this.inventory!, hud,
         Math.min(blockDist, mob?.dist ?? Infinity), this.slot, () => this.hud!.refreshHotbar(this.inventory!, this.slot));
       // 手持枫叶飞刀时 P 是甩飞刀（一次性），手持鱼竿时 P 全归钓鱼，其余情况才是扔药水
+      // （钓鱼每帧都要问到：换了手/骑上载具时它自己把鱼线收走，骑载具时不接 P）
       const knifeHandled = !riding && this.knife!.handleInput(this.controller, this.inventory!, this.slot, body, hud);
-      const fishingHandled = !riding && this.fishing.handleInput(this.controller, this.inventory!, this.slot, body, hud, this.world);
+      const fishingHandled = this.fishing.handleInput(this.controller, this.inventory!, this.slot, body, hud, this.world, riding);
       const potionHandled = knifeHandled || fishingHandled
         || (!riding && this.potions.handleInput(this.controller, this.inventory!, this.slot, body, hud, hit, this.highlight));
       if (!potionHandled && !riding && mob && mob.dist <= blockDist) {
@@ -998,7 +1011,7 @@ export class Game {
         this.mobs.update(dt, body.x, body.y, body.z, this.scene === 'island' && this.day.time >= DAY.NIGHT_FROM, this.day.time);
       }
       this.potions.update(dt, this.world); this.knife!.update(dt, this.world); this.fires.update(dt);
-      this.fishing.update(dt);
+      this.fishing.update(dt, body);
       this.fireworks!.update(dt);
       if (this.scene === 'cs') this.csLocal.tick(dt, body);
       this.travelerSys.tick(dt);

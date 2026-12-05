@@ -62,6 +62,10 @@ export class SaveController {
   private pvzLevelValue = 0; // 植物大战僵尸主线通关进度（跟着存档走）
   private pvzAlienValue = 0; // 外星来客通关数
   private pvzWildValue = 0;  // 狂野世界通关数
+  private pvzLondonValue = 0; // 伦敦世界通关数
+  private pvzXianValue = 0;   // 西安世界通关数
+  private pvzSunValue = 0;    // 通用植物阳光罐余额
+  private pvzUnlocksValue: string[] = []; // 已领取的通用植物 kind
 
   constructor(private ctx: SaveCtx) {}
 
@@ -78,6 +82,14 @@ export class SaveController {
   set pvzAlien(v: number) { this.pvzAlienValue = v; }
   get pvzWild(): number { return this.pvzWildValue; }
   set pvzWild(v: number) { this.pvzWildValue = v; }
+  get pvzLondon(): number { return this.pvzLondonValue; }
+  set pvzLondon(v: number) { this.pvzLondonValue = v; }
+  get pvzXian(): number { return this.pvzXianValue; }
+  set pvzXian(v: number) { this.pvzXianValue = v; }
+  get pvzSun(): number { return this.pvzSunValue; }
+  set pvzSun(v: number) { this.pvzSunValue = v; }
+  get pvzUnlocks(): string[] { return this.pvzUnlocksValue; }
+  set pvzUnlocks(v: string[]) { this.pvzUnlocksValue = v; }
 
   /** 每帧自动存档计时（SAVE.EVERY 秒一次；1 键手动存走 Game.saveNow 同一条路） */
   autosave(dt: number): void {
@@ -108,6 +120,8 @@ export class SaveController {
       blackMarket: this.ctx.market(),
       zombieAttack: this.ctx.mobs().zombieAttack, zombieSpawn: this.ctx.mobs().zombieSpawn,
       pvzLevel: this.pvzLevelValue, pvzAlien: this.pvzAlienValue, pvzWild: this.pvzWildValue,
+      pvzLondon: this.pvzLondonValue, pvzXian: this.pvzXianValue,
+      pvzSun: this.pvzSunValue, pvzUnlocks: this.pvzUnlocksValue,
     });
     this.islandSaveValue = JSON.parse(JSON.stringify(data)) as SaveData;
     writeSave(this.slotValue, data);
@@ -153,6 +167,10 @@ export class SaveController {
     this.pvzLevelValue = r.pvz ?? 0;
     this.pvzAlienValue = r.pvzAlien ?? 0;
     this.pvzWildValue = r.pvzWild ?? 0;
+    this.pvzLondonValue = r.pvzLondon ?? 0;
+    this.pvzXianValue = r.pvzXian ?? 0;
+    this.pvzSunValue = r.pvzSun ?? 0;
+    this.pvzUnlocksValue = r.pvzUnlocks ?? [];
     this.ctx.mobs().zombieSpawn = r.zombieSpawn && this.ctx.mobs().zombieAttack; // 攻击关着的存档不许带着僵尸生成回来
     this.ctx.book().importLearned(r.learned);
     this.ctx.book().importGoldenState(r.golden?.learned, r.golden?.tasks, r.golden?.waterUses);

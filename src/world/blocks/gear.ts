@@ -3,6 +3,7 @@
  *  纯数据、无逻辑：被 blocks.data.ts 合并进 BLOCKS 表。
  *  注意：本文件不许 import blocks.data 的运行时值（会形成循环），只允许 import type。 */
 
+import { FISHING } from '../../config';
 import type { BlockDef } from './data';
 
 // —— 丝线与 DIY（394~397）——
@@ -15,6 +16,11 @@ export const SLOW_NET = 397;  // 减速网：铺在 3×3 平整空地上，怪�
 export const FISH_ROD = 398;      // 普通钓鱼竿
 export const GOLD_FISH_ROD = 399; // 金色钓鱼竿（金色 DIY 手册产物）
 export const IRON_FISH_ROD = 400; // 铸铁钓鱼竿
+
+/** 三根鱼竿的满耐久（按物品 id 查）：鱼竿跟剑一样一根占一格、各记各的耐久；数值跟着 config 的 FISHING.DURABILITY 走 */
+export const FISH_ROD_USES: Record<number, number> = {
+  [FISH_ROD]: FISHING.DURABILITY.normal, [GOLD_FISH_ROD]: FISHING.DURABILITY.gold, [IRON_FISH_ROD]: FISHING.DURABILITY.iron,
+};
 
 // —— 狼星碎片与狼之利爪（401~402）——
 export const WOLF_STAR_SHARD = 401; // 灰白色的星星碎片：腐败人身上掉

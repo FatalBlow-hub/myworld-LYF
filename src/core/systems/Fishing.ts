@@ -3,11 +3,12 @@
  *  三根竿共用这套流程，只差收杆窗口和耐久（普通 1 秒/20、铸铁 1.5 秒/66、金色 2 秒/99，见 config FISHING）。
  *  对着水面直接抛，不要求附近有鱼；收杆时附近有真鱼就把那只算作钓到的（按 FISH_ITEM 换成对应的生鱼），
  *  没有就按刷鱼中签率给一条随机鱼。
+ *  竿不在手上（换了手/骑上载具）、或者人离浮标太远（走开/重生/传送），鱼线自动收回。
  *  挂在 Game 的输入链上（和药水瓶同款 handleInput 模式），持竿时 P 全归钓鱼管。 */
 
 import * as THREE from 'three';
 import { FISHING } from '../../config';
-import { AIR, BLOCKS, FISH_ROD, GOLD_FISH_ROD, IRON_FISH_ROD, WATER } from '../../world/blocks/Block';
+import { AIR, BLOCKS, FISH_ROD, FISH_ROD_USES, GOLD_FISH_ROD, IRON_FISH_ROD, WATER } from '../../world/blocks/Block';
 import type { Stack } from '../../world/blocks/Block';
 import { FISH_ITEM, Fish, randomFishKind } from '../../entities/creatures/Fish';
 import { Mobs } from '../../entities/mobs/Mobs';
@@ -51,21 +52,29 @@ export class Fishing {
     this.scene.add(this.bobber);
   }
 
-  /** 手持鱼竿时接管瞄准与 P 键；返回 true = 这帧输入归钓鱼（和药水瓶同一套约定） */
+  /** 手持鱼竿时接管瞄准与 P 键；返回 true = 这帧输入归钓鱼（和药水瓶同一套约定）。
+   *  每帧都要问一次（骑载具时也问）：竿不在手上就把留在外面的鱼线收走 */
   handleInput(
     controller: Controller, inventory: Inventory, slot: number, body: PlayerBody, hud: Hud, world: World,
+    riding = false,
   ): boolean {
     const held = inventory.hotbar[slot];
     const grade = held ? ROD_GRADE_OF[held.id] : undefined;
-    if (!held || !grade) return false;
+    // 抛竿后换了手里的东西、或者骑上了载具：竿不在手上，鱼线自动收回
+    //（不然浮标留在水里照常咬钩，提示"快按 P 收杆"可 P 已经是别的功能了）
+    if (!held || !grade || riding) {
+      if (this.phase !== 'idle') this.stop();
+      return false;
+    }
     this.grade = grade;
     if (controller.take('mine')) this.click(held, inventory, slot, body, hud, world);
     return true;
   }
 
-  /** 每帧：推进浮标飞行 / 等咬钩 / 收杆窗口倒计时 */
-  update(dt: number): void {
+  /** 每帧：推进浮标飞行 / 等咬钩 / 收杆窗口倒计时；人离浮标太远（走开/重生/传送）鱼线绷断，自动收竿 */
+  update(dt: number, body: PlayerBody): void {
     if (this.phase === 'idle') return;
+    if (Math.hypot(body.x - this.to.x, body.y - this.to.y, body.z - this.to.z) > FISHING.LINE_MAX) { this.stop(); return; }
     if (this.phase === 'flying') {
       this.flyT = Math.min(1, this.flyT + dt * 2.5);
       const k = this.flyT;
@@ -107,6 +116,8 @@ export class Fishing {
     held: Stack, inventory: Inventory, slot: number, body: PlayerBody, hud: Hud, world: World,
   ): void {
     if (this.phase === 'idle') { this.cast(held, inventory, slot, body, hud, world); return; }
+    // 浮标还在半空：这一下不算，不然连按两下 P 就跳过等咬钩、直接收杆
+    if (this.phase === 'flying') return;
     if (this.phase === 'waiting') {
       this.msg('鱼还没咬钩呢，等浮标沉下去再收');
       this.stop();
@@ -138,15 +149,28 @@ export class Fishing {
   private reelIn(held: Stack, inventory: Inventory, slot: number, hud: Hud): void {
     const fish = this.fishNear(this.to.x, this.to.y, this.to.z);
     const itemId = FISH_ITEM[fish ? fish.kind : randomFishKind()];
+    // 背包一格都腾不出：海里的鱼不动、竿也不磨耐久（跟地上捡东西一个规矩：满了不硬塞）
+    if (!inventory.hasRoom(itemId)) {
+      hud.showMessage(`背包满了，${BLOCKS[itemId].cn}溜走了……`, 2);
+      this.stop();
+      return;
+    }
     if (fish) this.mobs.removeFish(fish);
     inventory.add(itemId, 1);
     hud.showMessage(`钓到一条${BLOCKS[itemId].cn}！`, 2);
-    // 耐久：第一次用时按竿种补上满耐久，之后每钓一条磨 1 点，磨完竿断
+    // 耐久：每钓一条磨 1 点，磨完竿断（创造模式不磨）；老档里叠成一摞的鱼竿断一根换下一根，不整摞消失
     if (!inventory.infinite) {
-      held.durability = (held.durability ?? FISHING.DURABILITY[this.grade]) - 1;
+      const uses = FISH_ROD_USES[held.id];
+      held.durability = (held.durability ?? uses) - 1;
       if (held.durability <= 0) {
-        inventory.hotbar[slot] = null;
-        hud.showMessage(`${BLOCKS[held.id].cn}用坏了！`, 2.5);
+        held.count--;
+        if (held.count <= 0) {
+          inventory.hotbar[slot] = null;
+          hud.showMessage(`${BLOCKS[held.id].cn}用坏了！`, 2.5);
+        } else {
+          held.durability = uses; // 下一根从满耐久接着用
+          hud.showMessage(`${BLOCKS[held.id].cn}断了一根，还剩 ${held.count} 根`, 2.5);
+        }
       }
     }
     this.stop();

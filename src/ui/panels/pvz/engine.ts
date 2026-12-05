@@ -3,29 +3,38 @@
  *  坐标口径：列是整数格子（0..8），僵尸 x 是浮点列号，从右往左走（x 变小）。
  *  5 行 9 列，左边是家——任何僵尸 x<0 就输。
  *  定稿节奏（2026-11-04）：开局 60 秒第一波；普通波隔 40 秒、最后一波前隔 60 秒；
- *  每波来前 1 秒抽一张助力卡，点卡再点任意草坪格激活，一次性。 */
+ *  每波来前 1 秒抽一张助力卡，点卡再点任意草坪格激活，一次性。
+ *  2026-12-04 拆分：植物/僵尸/弹道/BOSS 逻辑分别在 plants/zombies/combat/boss.ts，
+ *  通用解锁植物在 extra.ts，伦敦世界（水潭+火车）在 london.ts。 */
 
 import {
   COLS, ROWS, PLANTS, ZOMBIES, CARD_KINDS, PlantKind, ZKind, CardKind, LevelDef,
-  START_SUN, SKY_SUN_EVERY, SKY_SUN_LIVE, SUN_VALUE, SUNBUD_VALUE, SUNFLOWER_EVERY, SUNBUD_EVERY,
-  POTATO_ARM, POTATO_DMG, CHOMPER_CHEW, FIRST_WAVE, WAVE_GAP, FINAL_GAP, CARD_BEFORE_WAVE,
-  FREEZE_T,
-  MECH_SUMMON_EVERY, MECH_BALL_EVERY, MECH_ROW_EVERY, BALL_HP, BALL_SPEED, MECH_ARRIVE,
-  VENOM_PLANTS, MOSSPEA_INT, MOSSPEA_DMG, MOSSPEA_POISON, TOXIN_POISON, VENOMBUD_EVERY,
-  SOUL_FREEZE, SOUL_SLOW, SOUL_DMG, SOUL_SLOW_RATE, COPY_DELAY,
-  SUNEARD_EVERY, SUNEARD_VALUE, SUNEARD_AURA, VSPIKE_POISON, ISPIKE_SLOW, BEAN_T, unlockedCards,
-  ALIEN_HP_BONUS, ALIEN_SPEED_MUL, UFO_SUMMON, UFO_DMG_CAP, UFO_BIKE_EVERY, alienCards, wildCards, WILD_TILE_PLANTS,
+  START_SUN, SKY_SUN_EVERY, SKY_SUN_LIVE, SUN_VALUE,
+  FIRST_WAVE, WAVE_GAP, FINAL_GAP, CARD_BEFORE_WAVE, FREEZE_T,
+  MECH_ARRIVE, VENOM_PLANTS, LETTUCE_PLANTS, LONDON_WATER, TRAIN_EVERY, LONDON_REMAP,
+  LETTUCE_FREEZE, GOLD_FREEZE, SHINE_FREEZE, GOLD_DMG, XIAN_REMAP, BALL_FROST_DMG,
+  UFO_DMG_CAP, WILD_TILE_PLANTS, ALIEN_HP_BONUS, VEHICLES,
+  unlockedCards, alienCards, wildCards, londonCards, xianCards,
 } from './data';
 import { applyCard, useBeanOn } from './cards';
-import { tickWild, wildDeath, wildTorchPass } from './wild';
+import { tickPlants } from './plants';
+import { tickZombies, tickZShots } from './zombies';
+import { tickProjs, tickBalls } from './combat';
+import { maybeSpawnBoss, isBossKind } from './boss';
+import { tickTrains } from './london';
 
-export interface Plant { kind: PlantKind; row: number; col: number; hp: number; t: number; blackhole?: number; holeT?: number; pokes?: number; armed?: boolean; chew?: number; pumpkin?: number; moss?: number; soul?: number; laddered?: boolean; done?: boolean; drops?: number; boostT?: number; turbo?: number; prod?: number; spray?: number; age?: number; stage?: number }
-export interface Zombie { kind: ZKind; row: number; x: number; hp: number; slowT: number; poisonT: number; freezeT: number; eatT: number; state: string; charm?: boolean; usedLadder?: boolean; soulSlowT?: number; summonT?: number; ballT?: number; rowT?: number; dead?: boolean; bean?: boolean; pullX?: number; pullRow?: number; dmgAcc?: number; dmgT?: number }
-export interface Proj { kind: 'pea' | 'ice' | 'venom' | 'knife' | 'arrow' | 'bomb' | 'moss' | 'minibomb' | 'fire' | 'pear'; row: number; x: number; vx: number; tx: number; dmg: number; hits?: Set<Zombie>; space?: boolean }
+export interface Plant { kind: PlantKind; row: number; col: number; hp: number; t: number; blackhole?: number; holeT?: number; pokes?: number; armed?: boolean; chew?: number; pumpkin?: number; moss?: number; soul?: number; laddered?: boolean; done?: boolean; drops?: number; boostT?: number; turbo?: number; prod?: number; spray?: number; age?: number; stage?: number; swing?: number; rest?: number; goldArmor?: boolean }
+export interface Zombie { kind: ZKind; row: number; x: number; hp: number; slowT: number; poisonT: number; freezeT: number; eatT: number; state: string; charm?: boolean; usedLadder?: boolean; soulSlowT?: number; summonT?: number; ballT?: number; rowT?: number; shootT?: number; zapT?: number; gold?: boolean; dead?: boolean; bean?: boolean; pullX?: number; pullRow?: number; dmgAcc?: number; dmgT?: number; walked?: number; flashT?: number }
+export interface Proj { kind: 'pea' | 'ice' | 'venom' | 'knife' | 'arrow' | 'bomb' | 'moss' | 'minibomb' | 'fire' | 'pear' | 'aqua' | 'epea' | 'roller'; row: number; x: number; vx: number; tx: number; dmg: number; hits?: Set<Zombie>; space?: boolean; wait?: number; pierce?: boolean; ice?: boolean; ballHits?: Set<CorruptBall> } // ballHits：穿透弹已经打过的腐败球（同一个球只挨一下）
 export interface SunToken { x: number; y: number; ty: number; live: number; value: number } // x/y 是格子单位的自由坐标（不一定在格心）
 export interface CorruptBall { row: number; x: number; hp: number }
+export interface Train { y: number; dir: 1 | -1 } // 伦敦火车：沿第5列纵向穿行
+export interface ZShot { row: number; x: number; vx: number; dmg: number } // 僵尸的子弹（手枪僵尸/老爷车）：从右往左飞，dmg<0 = 报废
 
 export type SimResult = 'play' | 'win' | 'lose';
+
+/** 冰冻卡免疫：车（自行车/骆驼/老爷车）和各路BOSS 不被冻住 */
+const FREEZE_IMMUNE: ZKind[] = [...VEHICLES, 'mech', 'wmech', 'ufo'];
 
 export class PvzSim {
   sun = START_SUN;
@@ -40,9 +49,16 @@ export class PvzSim {
   balls: CorruptBall[] = [];   // 机甲喷的腐败球
   pendingCards: CardKind[] = []; // 抽到手还没用的助力卡
   venomTiles = new Set<string>(); // 毒液地块 "r,c"：毒死的僵尸留下 / 19关起第5列自带
+  waterTiles = new Set<string>(); // 伦敦水潭 "r,c"：只能吸水海绵填平
+  trains: Train[] = [];        // 伦敦火车（轨道列纵向穿行）
+  zshots: ZShot[] = [];        // 僵尸的子弹（伦敦手枪僵尸/老爷车手枪僵尸开的枪）
+  trainT = TRAIN_EVERY;        // 距下一列火车秒数
+  trainDir: 1 | -1 = 1;         // 火车上下交替方向
   beans = 0;                     // 能量豆数量：每波最强僵尸掉一颗
   get alien(): boolean { return !!this.level.alien; } // 外星来客模式：换皮+改机制
   get wild(): boolean { return !!this.level.wild; }   // 狂野世界模式
+  get london(): boolean { return !!this.level.london; } // 伦敦世界：水潭+火车
+  get xian(): boolean { return !!this.level.xian; }   // 西安世界：兵马俑
   wildOrange = false; // 狂野菇解锁关起：第5列橙色地板
   private delayed: { kind: ZKind; t: number }[] = []; // 波次里的迟到僵尸（如红眼巨人晚10秒）
   private beanKind: ZKind | null = null; // 本波掉豆的"最强僵尸"种类
@@ -58,10 +74,15 @@ export class PvzSim {
   log: string[] = [];          // 最近的战斗播报（面板上方滚动条）
 
   constructor(public level: LevelDef, doneLevels: number, venomCol = -1, picked?: PlantKind[]) {
-    this.cards = picked ?? (level.alien ? alienCards(doneLevels) : level.wild ? wildCards(doneLevels) : unlockedCards(doneLevels));
+    this.cards = picked ?? (level.alien ? alienCards(doneLevels)
+      : level.wild ? wildCards(doneLevels)
+      : level.london ? londonCards(doneLevels)
+      : level.xian ? xianCards(doneLevels)
+      : unlockedCards(doneLevels));
     for (const k of this.cards) this.cardCd[k] = 0;
     if (venomCol >= 0) for (let r = 0; r < ROWS; r++) this.venomTiles.add(`${r},${venomCol}`);
-    if (level.boss) this.waveWait = FIRST_WAVE + MECH_ARRIVE; // 机甲 60 秒登场，登场后再等 60 秒
+    if (level.london) for (const [r, c] of LONDON_WATER) this.waterTiles.add(`${r},${c}`);
+    if (level.boss) this.waveWait = FIRST_WAVE + MECH_ARRIVE; // BOSS 60 秒登场，登场后再等 60 秒
   }
 
   plantAt(row: number, col: number): Plant | undefined {
@@ -79,6 +100,10 @@ export class PvzSim {
     const needTile = this.alien ? kind === 'mosspea' : this.wild ? WILD_TILE_PLANTS.includes(kind) : VENOM_PLANTS.includes(kind);
     const onTile = this.wild ? this.wildOrange && col === 4 : this.venomTiles.has(`${row},${col}`);
     if (needTile && !onTile) return this.alien ? '要种在紫色太空地板上' : this.wild ? '要种在橙色地板上' : '要种在毒液地块上';
+    // 伦敦水潭：只有吸水海绵能下水，其他植物都不行
+    const onWater = this.london && this.waterTiles.has(`${row},${col}`);
+    if (onWater && kind !== 'sponge') return '水潭里种不了，先用吸水海绵填平';
+    if (kind === 'sponge' && !onWater) return '吸水海绵只能种在水潭上';
     if (isShell) {
       if (!cur || isShell && cur.kind === kind || cur.pumpkin != null || cur.moss != null || cur.soul != null) return '要套在别的植物上';
     } else if (cur) return '这格有植物了';
@@ -93,10 +118,33 @@ export class PvzSim {
     if (kind === 'pumpkin' && cur) { cur.pumpkin = PLANTS.pumpkin.hp; return null; }
     if (kind === 'mossbox' && cur) { cur.moss = PLANTS.mossbox.hp; return null; }
     if (kind === 'soulbox' && cur) { cur.soul = PLANTS.soulbox.hp; return null; }
+    if (kind === 'sponge' && onWater) {
+      // 吸水海绵：填平水潭，用完即消失（不占格子）
+      this.waterTiles.delete(`${row},${col}`);
+      this.pushLog('吸水海绵把水潭填平了！');
+      return null;
+    }
     if (kind === 'iceshroom') {
       // 冰霜菇：种下去当场炸开寒气，冻住全场（自行车免疫），自己消耗掉
       this.freezeAll();
+      // 寒气也冻坏腐败球：场上每颗 -3（满血球一下炸掉，2026-12-05 用户定）
+      for (const b of this.balls) { b.hp -= BALL_FROST_DMG; if (b.hp <= 0) this.pushLog('冰霜菇把腐败球冻爆了！'); }
+      this.balls = this.balls.filter((b) => b.hp > 0);
       this.pushLog('冰霜菇炸开寒气，全场冻结！');
+      return null;
+    }
+    if (LETTUCE_PLANTS.includes(kind)) {
+      // 西安生菜：种下立刻冻僵尸，自己消耗掉
+      if (kind === 'shine') {
+        for (const z of this.zombies) if (!z.dead && z.state !== 'gone') { z.freezeT = SHINE_FREEZE; z.gold = true; }
+        this.pushLog('闪耀菇闪了一下，全场僵尸金冻了！');
+      } else if (kind === 'goldlett') {
+        for (const z of this.zombies) if (!z.dead && z.row === row && z.state !== 'gone') { z.freezeT = GOLD_FREEZE; z.gold = true; this.hurt(z, GOLD_DMG); }
+        this.pushLog('金冻生菜冻住了这一行僵尸！');
+      } else {
+        for (const z of this.zombies) if (!z.dead && z.row === row && z.state !== 'gone') z.freezeT = LETTUCE_FREEZE;
+        this.pushLog('冰冻生菜冻住了这一行僵尸！');
+      }
       return null;
     }
     this.plants.push({ kind, row, col, hp: PLANTS[kind].hp, t: 0, chew: 0 });
@@ -118,7 +166,7 @@ export class PvzSim {
   }
 
   freezeAll(): void {
-    for (const z of this.zombies) if (!z.dead && z.kind !== 'bike' && z.kind !== 'mech') z.freezeT = FREEZE_T;
+    for (const z of this.zombies) if (!z.dead && !FREEZE_IMMUNE.includes(z.kind)) z.freezeT = FREEZE_T;
   }
 
   /** 气球破了：腐败者落地变普通僵尸 */
@@ -129,7 +177,12 @@ export class PvzSim {
 
   pushLog(t: string): void { this.log.push(t); if (this.log.length > 3) this.log.shift(); }
 
-  private spawnZombie(kind: ZKind, row?: number): Zombie {
+  spawnZombie(kind: ZKind, row?: number): Zombie {
+    // 换皮：西安 路障→兵马俑、自行车→骆驼；伦敦 路障→手枪僵尸、自行车→老爷车手枪僵尸（2026-12-05）；
+    // 外星/狂野/伦敦/西安的气球一律→普通僵尸（2026-12-04 全局改动）
+    if (this.level.xian && XIAN_REMAP[kind]) kind = XIAN_REMAP[kind]!;
+    else if (this.level.london && LONDON_REMAP[kind]) kind = LONDON_REMAP[kind]!;
+    else if (kind === 'balloon' && (this.alien || this.wild || this.london || this.xian)) kind = 'basic';
     const z: Zombie = {
       kind, row: row ?? Math.floor(Math.random() * ROWS), x: COLS + 0.5,
       hp: ZOMBIES[kind].hp + (this.level.alien ? ALIEN_HP_BONUS : 0), slowT: 0, poisonT: 0, freezeT: 0, eatT: 0, state: 'walk',
@@ -198,147 +251,23 @@ export class PvzSim {
     // 迟到僵尸到点出场
     for (const d of this.delayed) { d.t -= dt; if (d.t <= 0) { const z = this.spawnZombie(d.kind); if (!this.beanGiven && d.kind === this.beanKind) { z.bean = true; this.beanGiven = true; } this.pushLog(`${ZOMBIES[d.kind].cn}姗姗来迟！`); } }
     this.delayed = this.delayed.filter((d) => d.t > 0);
-    // BOSS 机甲 1 秒登场
-    if (this.level.boss && this.elapsed >= (this.level.alien ? 3 : MECH_ARRIVE) && !this.zombies.some((z) => z.kind === 'mech' || z.kind === 'ufo')) {
-      if (this.level.alien) { const u = this.spawnZombie('ufo', ROWS - 2); u.x = COLS - 0.6; this.pushLog('外星飞碟降临了！'); return; }
-      const m = this.spawnZombie(this.level.wild ? 'wmech' : 'mech', 2);
-      m.x = COLS - 0.4; m.summonT = MECH_SUMMON_EVERY; m.ballT = MECH_BALL_EVERY; m.rowT = MECH_ROW_EVERY;
-      this.pushLog('腐败机甲登场了！');
-    }
-    this.tickPlants(dt);
-    this.tickZombies(dt);
-    this.tickProjs(dt);
-    this.tickBalls(dt);
+    maybeSpawnBoss(this);
+    tickPlants(this, dt);
+    tickZombies(this, dt);
+    tickZShots(this, dt);
+    tickProjs(this, dt);
+    tickBalls(this, dt);
+    tickTrains(this, dt);
     // 输赢判定
     if (this.zombies.some((z) => !z.dead && z.x < 0.1 && z.state !== 'gone' && !z.charm)) this.result = 'lose';
     if (this.level.boss) {
-      if (this.zombies.some((z) => (z.kind === 'mech' || z.kind === 'ufo' || z.kind === 'wmech') && z.dead)) this.result = 'win'; // BOSS爆了直接通关
+      if (this.zombies.some((z) => isBossKind(z.kind) && z.dead)) this.result = 'win'; // BOSS爆了直接通关
     } else if (this.wave >= this.level.waves.length && !this.delayed.length && this.zombies.every((z) => z.dead)) {
       this.result = 'win';
     }
   }
 
   atkInterval(base: number): number { return this.atkRateT > 0 ? base / 2 : base; }
-
-  private tickPlants(dt: number): void {
-    for (const p of this.plants) {
-      p.t += dt;
-      if ((p.boostT ?? 0) > 0) p.boostT! -= dt; // 能量豆大招倒计时
-      const boosted = (p.boostT ?? 0) > 0;
-      const beanInt = boosted ? (BEAN_T[p.kind]?.int ?? 0.5) : 0;
-      const inRow = this.zombies.filter((z) => !z.dead && z.row === p.row && z.x > p.col && z.state !== 'gone' && !z.charm);
-      const inRowGround = inRow.filter((z) => !ZOMBIES[z.kind].flying); // 地面射手不会对气球开火
-      if (this.wild && tickWild(this, p, dt, inRowGround)) continue;
-      const sunMul = this.sunRateT > 0 ? 2 : 1;
-      // 光穗草光环：3×3 内的向日葵/阳光小花产速×1.25
-      const earMul = (p.kind === 'sunflower' || p.kind === 'sunbud')
-        && this.plants.some((q) => q.kind === 'sunear' && q !== p && Math.abs(q.row - p.row) <= 1 && Math.abs(q.col - p.col) <= 1) ? SUNEARD_AURA : 1;
-      if (p.kind === 'sunflower' && p.t >= (boosted ? beanInt : SUNFLOWER_EVERY / sunMul / earMul)) { p.t = 0; this.sunNear(p, SUN_VALUE); if (this.alien && Math.random() < 0.4) this.sunNear(p, SUN_VALUE); }
-      if (p.kind === 'sunbud' && p.t >= (boosted ? beanInt : SUNBUD_EVERY / sunMul / earMul)) { p.t = 0; this.sunNear(p, SUNBUD_VALUE); }
-      if (p.kind === 'sunear' && p.t >= SUNEARD_EVERY / sunMul) { p.t = 0; this.sunNear(p, SUNEARD_VALUE); }
-      if (p.kind === 'venombud' && p.t >= (boosted ? beanInt : VENOMBUD_EVERY / sunMul)) { p.t = 0; this.sunNear(p, SUN_VALUE); }
-      if (p.kind === 'sunbloom') {
-        // 阳光蓓蕾：种下就转圈，5 秒内每半秒洒一个 15 阳光（共 150），洒完消失
-        const drops = Math.min(10, Math.floor(p.t / 0.5));
-        while ((p.drops ?? 0) < drops) { p.drops = (p.drops ?? 0) + 1; this.sunNear(p, 15); }
-        if (p.t >= 5.2) { p.hp = 0; this.pushLog('阳光蓓蕾洒完阳光，消失了'); }
-      }
-      if (p.kind === 'mosspea' && inRowGround.length && p.t >= (boosted ? beanInt : this.atkInterval(MOSSPEA_INT))) {
-        p.t = 0;
-        this.projs.push({ kind: 'moss', row: p.row, x: p.col + 0.4, vx: 3.5, tx: COLS + 1, dmg: MOSSPEA_DMG });
-      }
-      if (p.kind === 'specialpea' && inRowGround.length && p.t >= (boosted ? beanInt : this.atkInterval(1.4))) {
-        p.t = 0;
-        const roll = (): Proj['kind'] => Math.random() < 0.5 ? 'pea'
-          : (['venom', 'ice', 'minibomb'] as const)[Math.floor(Math.random() * 3)];
-        // 吃豆：12 秒每 1/6 秒单发；平时：一次三连发
-        const shots = boosted ? 1 : 3;
-        for (let n = 0; n < shots; n++) {
-          const kind = roll();
-          this.projs.push({ kind, row: p.row, x: p.col + 0.4 + n * 0.15, vx: 3.5, tx: COLS + 1, dmg: kind === 'minibomb' ? 2 : 1, space: this.alien && kind !== 'pea' });
-        }
-      }
-      if (p.kind === 'copycarrot' && !p.done && p.t >= COPY_DELAY) {
-        for (const q of this.plants) {
-          if (Math.abs(q.row - p.row) <= 1 && Math.abs(q.col - p.col) <= 1) { q.kind = 'copycarrot'; q.hp = PLANTS.copycarrot.hp; q.done = true; }
-        }
-        this.pushLog('复制胡萝卜把周围的植物都变成了自己！');
-      }
-      if ((p.kind === 'pea' || p.kind === 'snow' || p.kind === 'venom') && inRowGround.length && p.t >= (boosted ? beanInt : this.atkInterval(1.4))) {
-        p.t = 0;
-        const kind = p.kind === 'snow' ? 'ice' : p.kind === 'venom' ? 'venom' : 'pea';
-        const space = this.alien && p.kind === 'pea';
-        this.projs.push({ kind, row: p.row, x: p.col + 0.4, vx: 3.5, tx: COLS + 1, dmg: 1, space });
-        if (space && Math.random() < 0.4) this.projs.push({ kind: 'pea', row: p.row, x: p.col + 0.55, vx: 3.5, tx: COLS + 1, dmg: 1, space: true }); // 太空豌豆40%双发
-      }
-      if (p.kind === 'arrow' && inRow.length && p.t >= (boosted ? beanInt : this.atkInterval(1.4))) {
-        p.t = 0;
-        this.projs.push({ kind: 'arrow', row: p.row, x: p.col + 0.4, vx: 3.5, tx: COLS + 1, dmg: 1, hits: new Set() });
-      }
-      if (p.kind === 'catapult' && inRow.length && p.t >= (boosted ? beanInt : this.atkInterval(2.0))) {
-        p.t = 0;
-        const z = inRow.sort((a, b) => a.x - b.x)[0];
-        this.projs.push({ kind: 'knife', row: p.row, x: p.col, vx: 0, tx: z.x, dmg: 2, space: this.alien && Math.random() < 0.25 }); // 抛物线直达落点，不被坚果挡
-      }
-      if (p.kind === 'dandelion' && inRow.length && p.t >= (boosted ? beanInt : this.atkInterval(3.5))) {
-        p.t = 0;
-        const z = inRow.sort((a, b) => a.x - b.x)[0];
-        this.projs.push({ kind: 'bomb', row: p.row, x: p.col, vx: 0, tx: z.x, dmg: 2, space: this.alien }); // 蒲公英炸弹：飘到僵尸头顶炸，能打气球
-      }
-      if (p.kind === 'potato') {
-        if (!p.armed && p.t >= POTATO_ARM) { p.armed = true; this.pushLog('土豆TNT成型了！'); }
-        if (p.armed) {
-          const hit = this.zombies.find((z) => !z.dead && z.row === p.row && !z.charm && z.state !== 'dig' && z.state !== 'gone' && !ZOMBIES[z.kind].flying && Math.abs(z.x - p.col) < 0.85);
-          if (hit) {
-            // 只炸自己这一格：伤害=一个普通僵尸的满血——普通僵尸炸死，血尸/巨人只掉一截
-            for (const z of this.zombies.filter((z) => !z.dead && z.row === p.row && !ZOMBIES[z.kind].flying && Math.abs(z.x - p.col) <= 0.9)) this.hurt(z, POTATO_DMG);
-            p.hp = 0; this.pushLog('轰！土豆TNT炸了');
-          }
-        }
-      }
-      if (p.kind === 'gloom' && p.t >= (boosted ? beanInt : this.atkInterval(1))) {
-        p.t = 0;
-        // 氢能灯毒雾：平时 3×3 每秒 1 血；吃豆后 5×5 每 0.9 秒 1 血
-        for (const z of this.zombies) if (!z.dead && Math.abs(z.row - p.row) <= (boosted ? 2 : 1) && Math.abs(z.x - p.col) <= (boosted ? 2.5 : 1.5)) this.hurt(z, 1);
-      }
-      if (p.kind === 'spike' || p.kind === 'venomspike' || p.kind === 'icespike') {
-        for (const z of this.zombies) {
-          if (z.dead || z.row !== p.row || Math.abs(z.x - p.col) >= 0.5) continue;
-          if (z.kind === 'bike') { this.hurt(z, 999); p.hp = 0; this.pushLog(`${PLANTS[p.kind].cn}扎爆了车轮！`); } // 自行车免疫毒/减速，只爆胎
-          else if (!ZOMBIES[z.kind].flying) {
-            this.hurt(z, 2 * dt);
-            if (p.kind === 'venomspike' || (this.alien && p.kind === 'spike')) z.poisonT = Math.max(z.poisonT, VSPIKE_POISON);
-            if (p.kind === 'icespike') z.slowT = Math.max(z.slowT, ISPIKE_SLOW);
-          }
-          if (ZOMBIES[z.kind].flying) this.popBalloon(z);
-        }
-      }
-      if (p.kind === 'chomper' && p.t >= this.atkInterval(0.4)) {
-        p.t = 0;
-        if ((p.chew ?? 0) > 0) { p.chew = (p.chew ?? 0) - 0.4; }
-        else {
-          const near = (z: Zombie) => !z.dead && z.row === p.row && Math.abs(z.x - p.col) < 1.2 && !z.charm && !ZOMBIES[z.kind].flying;
-          // 嘴边有大块头（巨人/车/机甲）优先咬它：吞不下只能啃，每口 30，吞小怪才去嚼
-          const big = this.zombies.find((z) => near(z) && (z.kind === 'white' || z.kind === 'red' || z.kind === 'diamond' || z.kind === 'bike' || z.kind === 'mech'));
-          if (big) this.hurt(big, 30);
-          else {
-            const prey = this.zombies.find(near);
-            if (prey) { prey.dead = true; this.kills++; p.chew = CHOMPER_CHEW; this.pushLog('大嘴花吞下了一只僵尸！'); }
-          }
-        }
-      }
-    }
-    // 被啃完/炸完的植物清理（死前触发爆炸类效果）
-    for (const p of this.plants) {
-      if (p.hp > 0) continue;
-      if (this.alien && p.kind === 'nut') { // 太空坚果：爆了（土豆雷范围伤害）
-        for (const z of this.zombies) if (!z.dead && z.row === p.row && Math.abs(z.x - p.col) < 0.45 && !ZOMBIES[z.kind].flying) this.hurt(z, POTATO_DMG);
-        this.pushLog('太空坚果爆了！');
-      }
-      if (this.wild) wildDeath(this, p); // 爆炸坚果：3×3 炸
-    }
-    this.plants = this.plants.filter((p) => p.hp > 0);
-  }
 
   hurt(z: Zombie, dmg: number): void {
     if (z.dead) return;
@@ -360,195 +289,5 @@ export class PvzSim {
       // 被毒死的僵尸脚下变毒液地块
       if (z.poisonT > 0) this.venomTiles.add(`${z.row},${Math.max(0, Math.min(COLS - 1, Math.floor(z.x)))}`);
     }
-  }
-
-  private tickZombies(dt: number): void {
-    for (const z of this.zombies) {
-      if (z.dead) continue;
-      const def = ZOMBIES[z.kind];
-      if (z.slowT > 0) z.slowT -= dt;
-      if ((z.soulSlowT ?? 0) > 0) z.soulSlowT! -= dt;
-      if (z.poisonT > 0) { z.poisonT -= dt; this.hurt(z, 0.5 * dt); }
-      if (z.freezeT > 0) { z.freezeT -= dt; continue; } // 冻住了：不走不吃
-      const speed = def.speed * (this.alien && (z.kind === 'red' || z.kind === 'bike') ? ALIEN_SPEED_MUL : 1) * (z.slowT > 0 ? 0.5 : 1) * ((z.soulSlowT ?? 0) > 0 ? SOUL_SLOW_RATE : 1) * (z.charm ? -1 : 1);
-      // 魅惑僵尸：往右走打别的僵尸
-      if (z.charm) {
-        z.x += Math.abs(def.speed) * dt;
-        const foe = this.zombies.find((o) => !o.dead && o !== z && o.row === z.row && Math.abs(o.x - z.x) < 0.6 && !o.charm);
-        if (foe) this.hurt(foe, 4 * dt);
-        if (z.x > COLS + 0.5) z.dead = true; // 魅惑队友走出草坪=退场算死亡
-        continue;
-      }
-      if (z.state === 'gone') { z.dead = true; continue; }
-      // 地刺大招：进了 5×5 范围的僵尸被吸向地刺格子（吸的时候不能走不能吃）
-      const pullSpike = this.plants.find((q) => (q.boostT ?? 0) > 0 && (q.kind === 'spike' || q.kind === 'venomspike' || q.kind === 'icespike' || q.kind === 'wspike')
-        && Math.abs(z.row - q.row) <= 2 && Math.abs(z.x - q.col) <= 2.2 && Math.abs(z.x - q.col) > 0.3);
-      if (z.pullX == null && pullSpike && !ZOMBIES[z.kind].flying) { z.pullX = pullSpike.col; z.pullRow = pullSpike.row; }
-      if (z.pullX != null && !ZOMBIES[z.kind].flying) {
-        z.x += Math.sign(z.pullX - z.x) * Math.abs(def.speed) * dt;
-        if (Math.abs(z.x - z.pullX) < 0.3) { z.row = z.pullRow ?? z.row; z.pullX = undefined; z.pullRow = undefined; }
-        continue;
-      }
-      // 矿工：挖到最左列冒头往回走（吃后排）
-      if (z.state === 'dig') {
-        z.x -= 0.45 * dt;
-        if (z.x <= 0.5) { z.state = 'back'; }
-        continue;
-      }
-      // BOSS 机甲：站定不换行地召唤+喷球+定时换行
-      if (z.kind === 'ufo' || z.kind === 'mech' || z.kind === 'wmech') {
-        if (z.kind === 'ufo') {
-          z.summonT = (z.summonT ?? UFO_SUMMON) - dt;
-          z.ballT = (z.ballT ?? UFO_BIKE_EVERY) - dt;
-          z.rowT = (z.rowT ?? 5) - dt;
-          if (z.summonT <= 0) {
-            z.summonT = UFO_SUMMON;
-            const pool: ZKind[] = ['basic', 'cone', 'balloon', 'white', 'bucket'];
-            this.spawnZombie(pool[Math.floor(Math.random() * pool.length)], z.row);
-            this.pushLog('飞碟召唤了一只僵尸！');
-          }
-          if (z.ballT <= 0) { // 百车向前：一列悬浮自行车
-            z.ballT = UFO_BIKE_EVERY;
-            for (let r = 0; r < ROWS; r++) this.spawnZombie('bike', r);
-            this.pushLog('百车向前！一整列悬浮自行车杀过来了！');
-          }
-          if (z.rowT <= 0) { z.rowT = 5; z.row = ROWS - 1 - Math.floor(Math.random() * 3); } // 只在最后3排换行
-          continue;
-        }
-        z.summonT = (z.summonT ?? MECH_SUMMON_EVERY) - dt;
-        z.ballT = (z.ballT ?? MECH_BALL_EVERY) - dt;
-        z.rowT = (z.rowT ?? MECH_ROW_EVERY) - dt;
-        if (z.summonT <= 0) {
-          z.summonT = MECH_SUMMON_EVERY;
-          const pool: ZKind[] = ['basic', 'cone', 'balloon', 'white', 'bucket'];
-          const k = pool[Math.floor(Math.random() * pool.length)];
-          this.spawnZombie(k);
-          this.pushLog(`机甲召唤了${ZOMBIES[k].cn}！`);
-        }
-        if (z.ballT <= 0) {
-          z.ballT = MECH_BALL_EVERY;
-          this.balls.push({ row: z.row, x: z.x, hp: BALL_HP });
-          this.pushLog('机甲低头喷出腐败球！');
-        }
-        if (z.rowT <= 0) { z.rowT = MECH_ROW_EVERY; z.row = Math.floor(Math.random() * ROWS); }
-        continue; // 机甲不吃植物不走动
-      }
-      if (z.state === 'flee') { z.x += Math.abs(def.speed) * dt; if (z.x > COLS + 0.5) z.state = 'gone'; continue; }
-      // 挡路判定：僵尸要走到贴近植物才停下（往左走查脚下格、矿工回头查前面一格），挡住就不走了
-      const aheadCol = z.state === 'back' ? Math.ceil(z.x) : Math.floor(z.x);
-      const plant = this.plantAt(z.row, Math.max(0, Math.min(COLS - 1, aheadCol)));
-      const isSpike = plant && (plant.kind === 'spike' || plant.kind === 'venomspike' || plant.kind === 'icespike');
-      const blocking = !!plant && !isSpike && Math.abs(z.x - plant.col) <= 0.6 && !plant.laddered && !ZOMBIES[z.kind].flying;
-      // 木梯僵尸：碰到坚果/竹盾/南瓜壳 → 架梯子翻过去不啃，梯子一次性用完就没了
-      if (blocking && z.kind === 'ladder' && !z.usedLadder && (plant!.kind === 'nut' || plant!.kind === 'bamboo' || (plant!.pumpkin ?? 0) > 0 || (plant!.moss ?? 0) > 0 || (plant!.soul ?? 0) > 0)) {
-        plant!.laddered = true;
-        z.usedLadder = true;
-        this.pushLog('木梯僵尸架上梯子了，僵尸都能翻过去！');
-      } else if (blocking) {
-        // 巨人/冰车/蓝钻甲：不啃，直接砸/碾
-        const eatRate = (plant!.soul ?? 0) > 0 ? SOUL_SLOW_RATE : 1; // 蓝魂方框：啃它也变慢
-        z.eatT += dt * eatRate;
-        if (z.kind === 'white' || z.kind === 'red' || z.kind === 'diamond' || z.kind === 'bike') {
-          if (z.eatT >= 1.5) { z.eatT = 0; plant!.hp = 0; this.pushLog(`${def.cn}砸扁了${PLANTS[plant!.kind].cn}！`); }
-        } else {
-          // 普通啃咬：先啃各种壳（蓝魂→苔藓→南瓜），壳破才啃本体
-          if ((plant!.soul ?? 0) > 0) {
-            plant!.soul! -= def.eatDps * dt * eatRate;
-            z.soulSlowT = 2; if (plant!.soul! <= 0) this.pushLog('蓝魂方框被啃破了！');
-          } else if ((plant!.moss ?? 0) > 0) {
-            plant!.moss! -= def.eatDps * dt;
-            z.poisonT = Math.max(z.poisonT, 1); if (plant!.moss! <= 0) this.pushLog('苔藓方框被啃破了！');
-          } else if (plant!.pumpkin != null && plant!.pumpkin > 0) { plant!.pumpkin -= def.eatDps * dt; if (plant!.pumpkin <= 0) this.pushLog('南瓜方框被啃破了！'); }
-          else if (plant!.kind === 'hypno') {
-            // 粉伞伞：咬一口就被魅惑，回头替植物打（巨人免疫）
-            plant!.hp = 0; z.charm = true; this.pushLog(`${def.cn}被魅惑了！`);
-          } else if (plant!.kind === 'toxin') {
-            // 毒素菇：吃掉它的僵尸中毒 15 秒
-            plant!.hp = 0; z.poisonT = TOXIN_POISON; this.pushLog(`${def.cn}吃了毒素菇，中毒了！`);
-          } else if (plant!.kind === 'soulweed') {
-            // 蓝魂草：吃完冻结 5 秒 + 解冻后减速 10 秒 + 固定扣半格
-            plant!.hp = 0; z.freezeT = SOUL_FREEZE; z.slowT = SOUL_FREEZE + SOUL_SLOW; this.hurt(z, SOUL_DMG);
-            this.pushLog(`${def.cn}被蓝魂草冻住了！`);
-          } else {
-            plant!.hp -= def.eatDps * dt;
-          }
-        }
-        continue;
-      }
-      // 没被挡住才走
-      if (z.state === 'back') { z.x += Math.abs(def.speed) * dt; if (z.x > COLS + 0.5) z.state = 'gone'; }
-      else z.x -= Math.abs(speed) * dt;
-      // 雪傀儡：走到中场掉头跑
-      if (z.kind === 'yeti' && z.x < COLS - 3 && z.state === 'walk') z.state = 'flee';
-      z.eatT = 0;
-    }
-    // 输了判定在 update 顶部
-  }
-
-  private tickProjs(dt: number): void {
-    for (const pr of this.projs) {
-      // 抛物线弹（飞刀/蒲公英炸弹）：缓动飞向落点，落地瞬间才算命中（能越过坚果砸到后面的怪/气球）
-      const landing = pr.kind === 'knife' || pr.kind === 'bomb';
-      if (landing) pr.x += (pr.tx - pr.x) * Math.min(1, dt * 4);
-      else { const prevX = pr.x; pr.x += pr.vx * dt;
-        if (this.wild) { const c = wildTorchPass(this, pr.kind, pr.row, prevX, pr.x, pr.dmg); if (c.kind !== pr.kind) { pr.kind = c.kind as Proj['kind']; pr.dmg = c.dmg; } }
-      }
-      const landed = !landing || Math.abs(pr.tx - pr.x) < 0.15;
-      // 寒冰弹先拦腐败球（3发打掉一个球）
-      if (pr.kind === 'ice') {
-        const ball = this.balls.find((b) => b.row === pr.row && Math.abs(b.x - pr.x) < 0.45);
-        if (ball) { ball.hp--; pr.dmg = -1; if (ball.hp <= 0) this.pushLog('寒冰打爆了腐败球！'); continue; }
-      }
-      // 箭羽草：穿透这一行所有僵尸，飞行的一箭破气球
-      if (pr.kind === 'arrow') {
-        for (const z of this.zombies) {
-          if (z.dead || z.row !== pr.row || Math.abs(z.x - pr.x) >= 0.45 || z.x <= 0 || z.charm || pr.hits!.has(z)) continue;
-          pr.hits!.add(z);
-          if (ZOMBIES[z.kind].flying) this.popBalloon(z);
-          else this.hurt(z, pr.dmg);
-        }
-      } else if (landing) {
-        if (landed) {
-          const hit = this.zombies.find((z) => !z.dead && z.row === pr.row && Math.abs(z.x - pr.x) < 0.45 && z.x > 0 && !z.charm);
-          if (hit) {
-            if (ZOMBIES[hit.kind].flying) this.popBalloon(hit);
-            else this.hurt(hit, pr.dmg);
-            pr.dmg = -1;
-          }
-        }
-      } else {
-        // 直线弹（豌豆/冰/毒/藓/小炸）：打同行第一个活僵尸（小炸弹能崩气球），不打魅惑队友
-        const hit = this.zombies.find((z) => !z.dead && z.row === pr.row && Math.abs(z.x - pr.x) < 0.45 && z.x > 0 && !z.charm
-          && (pr.kind === 'minibomb' || !ZOMBIES[z.kind].flying));
-        if (hit) {
-          if (ZOMBIES[hit.kind].flying) { this.popBalloon(hit); pr.dmg = -1; }
-          else {
-            this.hurt(hit, pr.dmg);
-            if (pr.kind === 'ice') hit.slowT = 4;
-            if (pr.kind === 'venom') hit.poisonT = 5;
-            if (pr.space) hit.poisonT = Math.max(hit.poisonT, 3); // 太空子弹附带太空效果
-            if (pr.kind === 'moss') hit.poisonT = Math.max(hit.poisonT, MOSSPEA_POISON);
-            pr.dmg = -1;
-          }
-        }
-      }
-      if (pr.x > COLS + 1 || (landing && landed)) pr.dmg = -1;
-    }
-    this.projs = this.projs.filter((p) => p.dmg >= 0);
-    this.balls = this.balls.filter((b) => b.hp > 0);
-  }
-
-  /** 腐败球：沿行慢慢往家滚，碾过谁毁谁；寒冰3发打掉 */
-  private tickBalls(dt: number): void {
-    for (const b of this.balls) {
-      b.x -= BALL_SPEED * dt;
-      const col = Math.floor(b.x);
-      if (col >= 0 && col < COLS) {
-        const p = this.plantAt(b.row, col);
-        if (p) { p.hp = 0; p.pumpkin = 0; this.pushLog(`腐败球碾碎了${PLANTS[p.kind].cn}！`); }
-      }
-      if (b.x < -0.5) b.hp = 0;
-    }
-    this.balls = this.balls.filter((b) => b.hp > 0);
   }
 }

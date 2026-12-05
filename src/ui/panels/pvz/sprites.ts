@@ -6,14 +6,19 @@
 import { PLANTS, ZOMBIES, ALIEN_P, ALIEN_Z, WILD_Z, PlantKind } from './data';
 import { Plant, Zombie } from './engine';
 
-/** 外星来客模式开关（draw.ts 每帧同步 sim.alien） */
-export let ALIEN = false, WILD = false;
+/** 外星来客/狂野/西安模式开关（draw.ts 每帧同步 sim 标记） */
+export let ALIEN = false, WILD = false, XIAN = false;
 export function setAlien(v: boolean): void { ALIEN = v; }
 export function setWild(v: boolean): void { WILD = v; }
+export function setXian(v: boolean): void { XIAN = v; }
 /** 狂野植物借用原版立绘 + 橙色光环 */
 const WILD_DRAW: Partial<Record<PlantKind, PlantKind>> = {
   wsun: 'sunflower', wpea: 'pea', wnut: 'nut', wdbl: 'pea', wboom: 'nut', wheal: 'sunflower',
   wapple: 'chomper', wjuice: 'venom', wthrow: 'catapult', wtorch: 'nut', wpear: 'nut', wshroom: 'mosspea', wspike: 'spike', wevo: 'mosspea',
+};
+/** 伦敦植物借用原版立绘（射手/坚果/地刺同款换色） */
+const LONDON_DRAW: Partial<Record<PlantKind, PlantKind>> = {
+  lsun: 'sunflower', lpea: 'pea', espike: 'spike', hydropea: 'mosspea',
 };
 
 type C = CanvasRenderingContext2D;
@@ -45,6 +50,9 @@ function shooterHead(c: C, x: number, y: number, head: string, tube: string): vo
 function leaf(c: C, x: number, y: number): void { TRI(c, x, y, x + 6, y - 8, x + 8, y, '#4a9a34'); }
 
 export function drawPlant(c: C, p: Plant, x: number, y: number): void {
+  // 伦敦借用立绘：向日葵/铁豆/电地刺/水豆套原版造型（只在伦敦世界出现）
+  const lend = LONDON_DRAW[p.kind];
+  if (lend && lend !== p.kind) { drawPlant(c, { ...p, kind: lend }, x, y); return; }
   if (WILD && p.kind.startsWith('w')) { // 狂野皮：橙色光环 + 借用原版立绘
     c.fillStyle = '#f8882a';
     c.globalAlpha = 0.35; c.beginPath(); c.ellipse(x, y + 12, 15, 5, 0, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
@@ -285,6 +293,98 @@ export function drawPlant(c: C, p: Plant, x: number, y: number): void {
       O(c, x + sway, y - 20, 4.5, '#e8a83a');
       break;
     }
+    // —— 通用解锁植物：树桩四件套 = 木桩 + 元素装饰 ——
+    case 'icetorch': case 'futuretorch': case 'swordtorch': case 'watertorch': {
+      const col = p.kind === 'icetorch' ? '#7ac8e8' : p.kind === 'futuretorch' ? '#8a5aff' : p.kind === 'swordtorch' ? '#c8a03a' : '#4ab8e8';
+      R(c, x - 5, y - 22, 10, 22, '#8a5a2a');                    // 木桩
+      R(c, x - 7, y - 4, 14, 4, '#5f3f1c');                     // 桩座
+      O(c, x, y - 26, 6, col);                                  // 顶部元素球
+      O(c, x - 1.5, y - 28, 1.8, '#fff');
+      if (p.kind === 'swordtorch') R(c, x + 4, y - 30, 3, 10, '#c8d8e8'); // 扬刀：插一把小刀
+      if (p.kind === 'icetorch') TRI(c, x - 4, y - 32, x, y - 38, x + 4, y - 32, '#b8e8f8');
+      break;
+    }
+    case 'peachsword': {                                       // 桃花剑客：粉衣+伸出的剑
+      stem(c, x, y, 8);
+      O(c, x, y - 18, 8, '#f8a8b8');
+      R(c, x - 4, y - 24, 8, 3, '#d83a6a');                     // 桃花头巾
+      const sw = (p.swing ?? 0) > 0 ? 6 : 0;                    // 挥剑特效
+      R(c, x + 6, y - 26 - sw, 3, 16 + sw, '#c8d8e8');          // 长剑
+      R(c, x + 4, y - 12, 7, 2.5, '#8a5a2a');                   // 剑柄
+      break;
+    }
+    case 'bananacannon': {                                     // 香蕉炮：香蕉+炮管
+      O(c, x - 2, y - 8, 10, '#e8d83a');
+      R(c, x - 8, y - 16, 4, 3, '#8a6a20');                     // 香蕉斑
+      R(c, x + 2, y - 14, 3, 3, '#8a6a20');
+      if ((p.rest ?? 0) <= 0) {                                // 休息时熄火变灰
+        R(c, x + 8, y - 20, 10, 7, '#4a4a52');
+        R(c, x + 16, y - 18, 4, 3, '#2a2a30');
+      } else {
+        R(c, x + 8, y - 22, 12, 9, '#7a4a1a');                  // 炮管
+        R(c, x + 19, y - 20, 4, 5, '#3a2a12');
+        O(c, x + 10, y - 26, 3, '#f8882a');                    // 火苗
+      }
+      break;
+    }
+    // —— 伦敦世界 ——
+    case 'tnut': {                                             // 铁质坚果：铁灰大椭球
+      O(c, x, y - 13, 14, p.goldArmor ? '#f8d83a' : '#7a8a9a');
+      O(c, x, y - 15, 12, p.goldArmor ? '#ffe97a' : '#9ab0c0');
+      if (p.goldArmor) { c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.arc(x, y - 14, 15, 0, Math.PI * 2); c.stroke(); c.lineWidth = 1; }
+      R(c, x - 3, y - 14, 2, 2, '#2a3a4a'); R(c, x + 3, y - 14, 2, 2, '#2a3a4a');
+      break;
+    }
+    case 'epopper': {                                          // 电能豆射手：蓝头+电弧
+      stem(c, x, y);
+      leaf(c, x - 4, y - 4);
+      shooterHead(c, x, y, '#4ab8e8', '#2a8ab8');
+      c.strokeStyle = '#8ae8ff'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(x + 8, y - 34); c.lineTo(x + 11, y - 28); c.lineTo(x + 8, y - 28); c.lineTo(x + 12, y - 20); c.stroke(); c.lineWidth = 1;
+      break;
+    }
+    case 'cactus': {                                           // 仙人掌刺滚球：仙人掌+顶上刺球
+      R(c, x - 5, y - 24, 10, 24, '#3a9a4a');
+      R(c, x - 8, y - 20, 3, 8, '#3a9a4a'); R(c, x + 5, y - 18, 3, 6, '#3a9a4a'); // 仙掌臂
+      for (const dx of [-4, 0, 4]) TRI(c, x + dx - 1.5, y - 30, x + dx, y - 36, x + dx + 1.5, y - 30, '#e8f0d8'); // 顶刺
+      O(c, x, y - 27, 5, '#7ab05a');
+      break;
+    }
+    case 'sponge': {                                           // 吸水海绵：黄海绵块+水滴
+      R(c, x - 10, y - 16, 20, 16, '#e8c85a');
+      R(c, x - 10, y - 16, 20, 3, '#f8e8a0');
+      R(c, x - 6, y - 12, 3, 3, '#c8a83a'); R(c, x + 2, y - 10, 3, 3, '#c8a83a');
+      O(c, x + 8, y - 20, 2.5, '#4ab8e8');                     // 水滴
+      break;
+    }
+    case 'xnut': {                                             // 坚俑：站在方座上的兵马俑（铠甲+右侧发髻）
+      R(c, x - 12, y - 5, 24, 5, '#6e5c40');                   // 方座
+      R(c, x - 12, y - 5, 24, 1.5, '#8a7654');
+      R(c, x - 12, y - 25, 3, 20, '#94805e'); R(c, x + 9, y - 25, 3, 20, '#94805e'); // 两侧衣袖
+      R(c, x - 9, y - 27, 18, 22, '#a89270');                  // 铠甲
+      for (let i = 0; i < 5; i++) R(c, x - 9, y - 25 + i * 4, 18, 1.5, '#7e6a4c'); // 甲片横纹
+      R(c, x - 4, y - 22, 8, 6, '#8a7654');                    // 胸前交叠的双手
+      R(c, x - 6, y - 37, 12, 11, '#b8a27c');                  // 脸
+      R(c, x - 6, y - 38, 12, 4, '#4a3a26');                   // 头发
+      R(c, x + 2, y - 41, 5, 4, '#4a3a26');                    // 右侧发髻
+      R(c, x - 4, y - 32, 2, 2, '#2a2016'); R(c, x + 2, y - 32, 2, 2, '#2a2016'); // 眼
+      R(c, x - 3, y - 28, 6, 1, '#4a3a26');                    // 八字胡
+      if (p.hp < PLANTS.xnut.hp * 0.5) { R(c, x - 5, y - 24, 2, 10, '#5f4a2c'); R(c, x + 3, y - 18, 2, 9, '#5f4a2c'); } // 半血：裂纹
+      if (p.hp < PLANTS.xnut.hp * 0.25) R(c, x - 1, y - 14, 2, 9, '#5f4a2c');
+      break;
+    }
+    // —— 西安世界：生菜三件套 ——
+    case 'icelett': case 'goldlett': case 'shine': {
+      const col = p.kind === 'icelett' ? '#b8e8f8' : p.kind === 'goldlett' ? '#f8d83a' : '#f8f8ff';
+      R(c, x - 2, y - 8, 4, 8, '#4a7a3a');                     // 菜帮
+      for (let i = 0; i < 5; i++) {                            // 散叶
+        const a = -Math.PI / 2 + (i - 2) * 0.5;
+        O(c, x + Math.cos(a) * 9, y - 14 + Math.sin(a) * 7, 4.5, col);
+      }
+      O(c, x, y - 15, 4, p.kind === 'shine' ? '#fff' : col);
+      if (p.kind === 'shine') { c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y - 15, 13, 0, Math.PI * 2); c.stroke(); c.lineWidth = 1; }
+      break;
+    }
     default: {
       O(c, x, y - 10, 12, PLANTS[p.kind].color);
       break;
@@ -323,9 +423,9 @@ export function drawPlant(c: C, p: Plant, x: number, y: number): void {
 
 /** 僵尸小人：方块头+身子+前伸双臂+两条腿；big=巨人大一号 */
 function zBody(c: C, x: number, base: number, z: Zombie): void {
-  const big = z.kind === 'white' || z.kind === 'red' || z.kind === 'diamond' || z.kind === 'mech' || z.kind === 'wmech';
-  const s = big ? 1.9 : 1;
-  const skin = z.charm ? '#e87ab8' : z.freezeT > 0 ? '#7ab8e8' : (WILD && WILD_Z[z.kind]?.color) || (ALIEN && ALIEN_Z[z.kind]?.color) || ZOMBIES[z.kind].color;
+  const big = z.kind === 'white' || z.kind === 'red' || z.kind === 'diamond' || z.kind === 'mech' || z.kind === 'wmech' || z.kind === 'camel';
+  const s = big ? (z.kind === 'camel' ? 1.4 : 1.9) : 1;
+  const skin = z.charm ? '#e87ab8' : z.freezeT > 0 ? (z.gold ? '#f8d83a' : '#7ab8e8') : (WILD && WILD_Z[z.kind]?.color) || (ALIEN && ALIEN_Z[z.kind]?.color) || ZOMBIES[z.kind].color;
   const bob = Math.sin(z.x * 6) * 1.5;                // 走路颠簸
   const h = 14 * s, bw = 16 * s;
   // 腿
@@ -390,14 +490,67 @@ function zBody(c: C, x: number, base: number, z: Zombie): void {
     c.beginPath(); c.arc(x + 12, base - 4, 6, 0, Math.PI * 2); c.stroke();
     c.beginPath(); c.moveTo(x - 10, base - 4); c.lineTo(x + 2, base - 12); c.lineTo(x + 12, base - 4); c.stroke(); c.lineWidth = 1;
   }
-  // 状态条：冰冻=冰壳、减速=蓝条、中毒=绿条
-  if (z.freezeT > 0) { c.strokeStyle = '#9adcf8'; c.lineWidth = 2; c.strokeRect(x - bw / 2 - 1, base - 8 * s - h - 9 * s - 1, bw + 2, h + 10 * s + 2); c.lineWidth = 1; }
+  if (z.kind === 'pistol' || z.kind === 'car') {      // 手枪僵尸/老爷车手枪僵尸：手里一把手枪，枪口朝左
+    R(c, x - bw / 2 - 9 * s, base - 8 * s - h, 7 * s, 3 * s, '#222');      // 枪管
+    R(c, x - bw / 2 - 4 * s, base - 8 * s - h + 3, 2.5 * s, 4 * s, '#333'); // 握把
+    if ((z.flashT ?? 0) > 0) {                         // 刚开火：枪口火光
+      O(c, x - bw / 2 - 11, base - 8 * s - h + 1.5, 3.5, '#ffe97a');
+      O(c, x - bw / 2 - 11, base - 8 * s - h + 1.5, 1.6, '#fff');
+    }
+  }
+  if (z.kind === 'car') {                              // 老爷车：方盒子车身盖住腿、三个轮子、车头灯朝左
+    R(c, x - 22, base - 16, 10, 3, '#8a3a2a');         // 车头引擎盖
+    R(c, x + 13, base - 16, 9, 3, '#8a3a2a');          // 车尾
+    R(c, x - 22, base - 13, 44, 9, '#7a2a2a');         // 车身
+    R(c, x - 22, base - 13, 44, 2, '#a84a3a');         // 车身上沿高光
+    R(c, x - 25, base - 9, 4, 4, '#555');              // 前保险杠
+    O(c, x - 22, base - 11, 2.5, '#ffe97a');           // 车头灯
+    for (const wx of [-15, 0, 15]) { O(c, x + wx, base - 4, 5, '#222'); O(c, x + wx, base - 4, 2, '#999'); } // 轮子
+  }
+  if (z.kind === 'camel') {                            // 骑骆驼僵尸：驼峰+长脖子
+    R(c, x - 4 * s, top - 8 * s, 10 * s, 8 * s, '#8a5a2a');   // 驼峰
+    R(c, x + 8 * s, top - 16 * s, 4 * s, 14 * s, '#a8763a'); // 长脖子
+    O(c, x + 10 * s, top - 18 * s, 4 * s, '#b8763a');       // 驼头
+  }
+  if (z.kind === 'kneel') {                            // 跪射兵马俑：手里的弓
+    c.strokeStyle = '#6a4a2a'; c.lineWidth = 2;
+    c.beginPath(); c.arc(x - bw / 2 - 10 * s, base - 8 * s - h + 6, 7 * s, -0.6, 1.8); c.stroke(); c.lineWidth = 1;
+    R(c, x - bw / 2 - 14 * s, base - 8 * s - h + 4, 8 * s, 1.5 * s, '#e8e0c8'); // 弓弦
+  }
+  if (z.kind === 'terro') {                            // 兵马俑：俑脸高冠
+    R(c, x - 5 * s, top - 5 * s, 10 * s, 5 * s, '#5a3a1a');
+    R(c, x - 2 * s, top - 8 * s, 4 * s, 4 * s, '#7a4a2a');
+  }
+  // 状态条：冰冻=冰壳、金冻=金壳、减速=蓝条、中毒=绿条、麻痹=电光
+  if (z.freezeT > 0) { c.strokeStyle = z.gold ? '#f8d83a' : '#9adcf8'; c.lineWidth = 2; c.strokeRect(x - bw / 2 - 1, base - 8 * s - h - 9 * s - 1, bw + 2, h + 10 * s + 2); c.lineWidth = 1; }
+  if (z.zapT != null && z.zapT > 0) { c.strokeStyle = '#8ae8ff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x - 6, base - 8 * s - h - 14); c.lineTo(x - 3, base - 8 * s - h - 8); c.lineTo(x - 5, base - 8 * s - h - 8); c.lineTo(x - 2, base - 8 * s - h - 2); c.stroke(); c.lineWidth = 1; }
   if (z.slowT > 0) R(c, x - 10, base - 8 * s - h - 9 * s - 6, 20, 3, '#9adcf8');
   if (z.poisonT > 0) R(c, x - 10, base - 8 * s - h - 9 * s - 10, 20, 3, '#3a9a2a');
   // 血条
   const full = ZOMBIES[z.kind].hp;
   R(c, x - 12, base - 8 * s - h - 9 * s - 4, 24, 2, '#000');
   R(c, x - 12, base - 8 * s - h - 9 * s - 4, 24 * Math.max(0, z.hp / full), 2, '#5ec84a');
+}
+
+/** 伦敦火车：纵向穿过轨道列的一列火车（dir=1 向下 / -1 向上），车头在前 */
+export function drawTrain(c: C, y: number, x: number, dir: 1 | -1, rowH: number): void {
+  const L = rowH * 1.15;                    // 车身长度约一行多
+  const headY = dir === 1 ? y - L / 2 : y + L / 2; // 车头位置
+  // 车厢（2节）
+  for (let i = 0; i < 2; i++) {
+    const cy = y + (i - 0.5) * (dir === 1 ? 1 : -1) * L * 0.42;
+    R(c, x - 13, cy - 11, 26, 22, i ? '#8a3a2a' : '#a83a2a');
+    R(c, x - 13, cy - 11, 26, 4, '#6a2a1a');
+    for (const wx of [-8, 0, 8]) R(c, x + wx - 3, cy - 6, 6, 6, '#b8d8e8');
+  }
+  // 车头：斜前挡 + 烟囱冒烟
+  const hy = headY;
+  R(c, x - 14, hy - 9, 28, 18, '#c85a2a');
+  R(c, x - dir * 16 - 4, hy - 5, 8, 10, '#5a2a1a');            // 前挡
+  R(c, x + dir * 8 - 2, hy - 20, 5, 10, '#333');              // 烟囱
+  O(c, x + dir * 6, hy, 4, '#ffe97a');                        // 车灯
+  c.fillStyle = 'rgba(200,200,200,.5)';
+  O(c, x + dir * 10, hy - 24 - (Math.random() * 4), 4 + Math.random() * 3, 'rgba(200,200,200,.5)'); // 烟
 }
 
 export function drawZombie(c: C, z: Zombie, x: number, base: number): void {

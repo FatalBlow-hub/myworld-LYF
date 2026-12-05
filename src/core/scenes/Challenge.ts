@@ -2,6 +2,7 @@
  *  盖：拿"挑战房"道具对 5×5 平地按 L，上面 7 层要全空、场内不能有活物；
  *  玩：对着门按 M 交 10 生肉门票进屋开打，4 关全清拿大奖；
  *  规矩：中途开门＝放弃（门票白交、怪消失，人放到门外）；打死了也一样；
+ *        墙和门挖得动（时长同石头，2026-12-05），所以挖墙/挖地道/爬屋顶跑出房壳也算放弃；
  *        存档里记着打到第几关，半路退出游戏回来接着打 */
 
 import * as THREE from 'three';
@@ -139,11 +140,20 @@ export class Challenge {
     this.startWave(h, 1, hud);
   }
 
-  /** 每帧：确认窗口倒计时 + 这关清完放下一关 + 全清发奖 */
+  /** 每帧：确认窗口倒计时 + 人跑出房壳算放弃 + 这关清完放下一关 + 全清发奖 */
   update(dt: number, body: PlayerBody, inv: Inventory, hud: Hud): void {
     this.pendingT = Math.max(0, this.pendingT - dt);
     const f = this.fight;
-    if (!f || !f.mobs.every((z) => z.dead)) return;
+    if (!f) return;
+    // 墙挖得动以后拦不住人挖墙/挖地道/爬屋顶跑出去：跑到房壳（5×5×5）外面就和开门一样算放弃。
+    // 不这么判的话人出去了、怪留在屋里、挑战一直挂着（连回城都被拦）
+    const h = f.house, S = CHALLENGE.SIZE;
+    if (body.x < h.x || body.x > h.x + S || body.z < h.z || body.z > h.z + S || body.y < h.y + 1 || body.y > h.y + S) {
+      this.endFight();
+      hud.showMessage('跑出挑战房了：这次挑战算放弃，门票不退、怪都跑了');
+      return;
+    }
+    if (!f.mobs.every((z) => z.dead)) return;
     if (f.wave < WAVES.length) {
       this.startWave(f.house, f.wave + 1, hud);
       return;

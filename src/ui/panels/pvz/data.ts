@@ -14,7 +14,13 @@ export type PlantKind =
   | 'sunear' | 'venomspike' | 'icespike'
   // 狂野世界
   | 'wsun' | 'wpea' | 'wnut' | 'wdbl' | 'wboom' | 'wheal' | 'wapple' | 'wjuice' | 'wthrow'
-  | 'wtorch' | 'wpear' | 'wshroom' | 'wspike' | 'wevo';
+  | 'wtorch' | 'wpear' | 'wshroom' | 'wspike' | 'wevo'
+  // 通用解锁植物（选关界面领取后全世界可用）
+  | 'icetorch' | 'futuretorch' | 'swordtorch' | 'watertorch' | 'peachsword' | 'bananacannon'
+  // 伦敦世界
+  | 'lsun' | 'lpea' | 'tnut' | 'cactus' | 'sponge' | 'epopper' | 'espike' | 'hydropea'
+  // 西安世界
+  | 'icelett' | 'goldlett' | 'shine' | 'xnut';
 
 /** 只能种在毒液地块上的植物 */
 export const VENOM_PLANTS: PlantKind[] = ['mosspea', 'mossbox', 'venombud', 'toxin'];
@@ -75,17 +81,45 @@ export const PLANTS: Record<PlantKind, PlantDef> = {
   wshroom:  { cn: '狂野菇',     cost: 150, hp: 6, cd: 5,  color: '#c85a8a' },
   wspike:   { cn: '猛猖地刺',   cost: 100, hp: 999, cd: 5, color: '#8a6a2a' },
   wevo:     { cn: '进化菇',     cost: 75,  hp: 6, cd: 8,  color: '#f8f8f8' },
+  // —— 通用解锁植物（主页领取，价格=局内单价）——
+  icetorch:     { cn: '冰炬',     cost: 75,  hp: 8, cd: 8, color: '#7ac8e8' },  // 冰冻树桩：子弹穿过变冰
+  futuretorch:  { cn: '未来炬',   cost: 105, hp: 8, cd: 8, color: '#8a5aff' },  // 未来树桩：子弹穿过复制一发
+  swordtorch:   { cn: '扬刀树桩', cost: 85,  hp: 8, cd: 8, color: '#c8a03a' },  // 子弹穿过提速+伤害×1.5
+  watertorch:   { cn: '水豆树桩', cost: 65,  hp: 8, cd: 8, color: '#4ab8e8' },  // 子弹穿过变水豆(1.5倍可穿透)
+  peachsword:   { cn: '桃花剑客', cost: 85,  hp: 6, cd: 5, color: '#f8a8b8' },  // 近战前3格 1.5倍伤 0.75秒
+  bananacannon: { cn: '香蕉炮',   cost: 125, hp: 6, cd: 8, color: '#e8d83a' },  // 全排30倍伤 后歇10秒
+  // —— 伦敦世界 ——
+  lsun:     { cn: '向日葵',     cost: 50,  hp: 6,   cd: 5,  color: '#f0c53a' },
+  lpea:     { cn: '铁豆射手',   cost: 125, hp: 6,   cd: 5,  color: '#8a9ab8' }, // 子弹伤害2.5倍
+  tnut:     { cn: '铁质坚果',   cost: 75,  hp: 160, cd: 12, color: '#6a7a9a' }, // 2倍坚果血；大招→金甲10倍
+  cactus:   { cn: '仙人掌刺滚球', cost: 100, hp: 6,  cd: 10, color: '#3a9a4a' }, // 滚动刺球 1.5倍伤 冷却10秒
+  sponge:   { cn: '吸水海绵',   cost: 25,  hp: 6,   cd: 14, color: '#e8c85a' }, // 只种水潭：填平水面(用完即消失)
+  epopper:  { cn: '电能豆射手', cost: 150, hp: 6,   cd: 5,  color: '#4ab8e8' }, // 电豌豆麻痹0.5秒
+  espike:   { cn: '电地刺',     cost: 100, hp: 999, cd: 5,  color: '#5a8ab8' }, // 地刺3倍伤害
+  hydropea: { cn: '水豆射手',   cost: 150, hp: 6,   cd: 5,  color: '#3ab8d8' }, // 1.5倍伤 可穿透
+  // —— 西安世界 ——
+  icelett:  { cn: '冰冻生菜',   cost: 0,   hp: 3,   cd: 16, color: '#b8e8f8' }, // 种下冻本行6秒后消失
+  goldlett: { cn: '金冻生菜',   cost: 10,  hp: 3,   cd: 10, color: '#f8d83a' }, // 冻本行10秒+扣4血
+  shine:    { cn: '闪耀菇',     cost: 25,  hp: 3,   cd: 10, color: '#f8f8ff' }, // 全场金冻8秒
+  xnut:     { cn: '坚俑',       cost: 15,  hp: 160, cd: 20, color: '#a89270' }, // 站桩兵马俑：2倍坚果血，纯防御
 };
 
 // —— 僵尸 ——
 export type ZKind =
   | 'basic' | 'cone' | 'bucket' | 'yeti' | 'ladder' | 'digger' | 'bike'
-  | 'balloon' | 'white' | 'red' | 'diamond' | 'mech' | 'sunzombie' | 'ufo' | 'wmech';
+  | 'balloon' | 'white' | 'red' | 'diamond' | 'mech' | 'sunzombie' | 'ufo' | 'wmech'
+  // 伦敦世界：关卡表照旧写路障(cone)/自行车(bike)，刷出来时换成这两种（见 LONDON_REMAP）
+  | 'pistol' | 'car'
+  // 西安世界
+  | 'terro' | 'kneel' | 'camel';
 
 export interface ZDef {
   cn: string; hp: number; speed: number; eatDps: number;
   color: string; flying?: boolean; // flying=不能被地面攻击打（豌豆/刺刺），投手/箭羽草/炸弹能打
 }
+
+/** 车速 = 普通僵尸走路速度(0.15)的一半：自行车和老爷车都按这个走（2026-12-05 用户定） */
+const HALF_WALK = 0.15 / 2;
 
 export const ZOMBIES: Record<ZKind, ZDef> = {
   basic:   { cn: '普通僵尸',   hp: 10, speed: 0.15, eatDps: 2, color: '#6a8a4a' },
@@ -94,7 +128,7 @@ export const ZOMBIES: Record<ZKind, ZDef> = {
   yeti:    { cn: '雪傀儡',     hp: 30, speed: 0.12, eatDps: 2, color: '#e8f0f8' },          // 雪人：走几格回头跑
   ladder:  { cn: '木梯僵尸',   hp: 28, speed: 0.2, eatDps: 2, color: '#b89a5a' },           // 梯子架坚果就翻
   digger:  { cn: '木镐僵尸',   hp: 28, speed: 0.25, eatDps: 2, color: '#5a4a3a' },          // 矿工：挖地道偷后排
-  bike:    { cn: '自行车僵尸', hp: 60, speed: 0.35, eatDps: 999, color: '#4a6a9a' },        // 冰车：碾压植物
+  bike:    { cn: '自行车僵尸', hp: 60, speed: HALF_WALK, eatDps: 999, color: '#4a6a9a' },      // 冰车：碾压植物；车速=普通僵尸一半
   balloon: { cn: '气球腐败者', hp: 20, speed: 0.12, eatDps: 0, color: '#c85a8a', flying: true }, // 气球破了落地变普通僵尸
   white:   { cn: '白眼巨人',   hp: 75, speed: 0.08, eatDps: 999, color: '#d8d8e8' },         // 巨人砸植物不吃
   red:     { cn: '红眼巨人',   hp: 150, speed: 0.08, eatDps: 999, color: '#c83a3a' },        // 红眼更硬
@@ -103,7 +137,17 @@ export const ZOMBIES: Record<ZKind, ZDef> = {
   ufo:     { cn: '外星飞碟',   hp: 1666, speed: 0.15, eatDps: 0, color: '#4a5a8a' },         // 外星BOSS：召唤+限伤+百车向前
   wmech:   { cn: '狂野僵王',   hp: 1225, speed: 0, eatDps: 0, color: '#e8e8e8' },            // 狂野BOSS：白橙红黑
   mech:    { cn: '腐败机甲',   hp: 1111, speed: 0, eatDps: 0, color: '#2a1a3a' },            // BOSS：站右侧召唤+喷腐败球
+  // —— 伦敦世界（关卡表写 cone/bike，刷出来时按 LONDON_REMAP 换成这两种）——
+  pistol:  { cn: '手枪僵尸',   hp: 28, speed: 0.15, eatDps: 0, color: '#4a4a52' },          // 替代路障：不吃植物，走 3 格打一发
+  car:     { cn: '老爷车手枪僵尸', hp: 60, speed: HALF_WALK, eatDps: 0, color: '#7a2a2a' }, // 替代自行车：开枪规则同手枪僵尸
+  // —— 西安世界 ——
+  terro:   { cn: '普通兵马俑', hp: 10, speed: 0.15, eatDps: 2, color: '#c8863a' },
+  kneel:   { cn: '跪射兵马俑', hp: 28, speed: 0.15, eatDps: 2, color: '#a86a3a' },           // 远程：停在3格外跪射植物
+  camel:   { cn: '骑骆驼僵尸', hp: 70, speed: 0.38, eatDps: 999, color: '#b87a4a' },         // 像自行车：碾压植物（西安没有自行车）
 };
+
+/** 车：自行车/骆驼/老爷车 —— 冰冻卡冻不住；地刺能扎爆它们的车轮 */
+export const VEHICLES: ZKind[] = ['bike', 'camel', 'car'];
 
 // —— 助力卡：每波僵尸刷新前 1 秒随机抽一张，点卡再点草坪格激活，一次性 ——
 export type CardKind =
@@ -128,7 +172,7 @@ export const CARDS: Record<CardKind, CardDef> = {
 export const CARD_KINDS = Object.keys(CARDS) as CardKind[];
 
 // —— 关卡：unlock=通关奖励（新植物）；waves=每波刷的怪 ——
-export interface LevelDef { unlock: PlantKind[]; waves: Partial<Record<ZKind, number>>[]; boss?: boolean; special?: boolean; alien?: boolean; wild?: boolean; delayed?: { wave: number; kind: ZKind; t: number }[]; gaps?: Record<number, number> }
+export interface LevelDef { unlock: PlantKind[]; waves: Partial<Record<ZKind, number>>[]; boss?: boolean; special?: boolean; alien?: boolean; wild?: boolean; london?: boolean; xian?: boolean; delayed?: { wave: number; kind: ZKind; t: number }[]; gaps?: Record<number, number> }
 
 const mix = (z: Partial<Record<ZKind, number>>) => z;
 
@@ -191,6 +235,29 @@ export const LEVELS: LevelDef[] = [
   { wild: true, unlock: ['wshroom'], waves: [mix({ bucket: 3, red: 1 }), mix({ white: 1, red: 1, balloon: 2 }), mix({ red: 2, white: 1 })] }, // 47 狂野菇
   { wild: true, unlock: ['wspike', 'wevo'], waves: [mix({ white: 2, red: 1 }), mix({ bike: 2, white: 2, digger: 1 }), mix({ red: 2, white: 2, balloon: 2 })] }, // 48 猛猖地刺+进化菇
   { wild: true, unlock: [], waves: [], boss: true },                     // 49 狂野僵王（无波次）
+  // —— 伦敦世界（54 起，共 7 关）：灰色地板+4水潭+第5列轨道火车；没有 BOSS（2026-12-05：去掉 BOSS 关、补两关）——
+  // 僵尸换皮见 LONDON_REMAP：表里照旧写路障(cone)/自行车(bike)，刷出来是手枪僵尸/老爷车手枪僵尸
+  { london: true, unlock: ['sponge'], waves: [mix({ basic: 2 }), mix({ basic: 2, cone: 1 })] },                                                  // 54 伦敦1 通关→吸水海绵
+  { london: true, unlock: ['tnut'], waves: [mix({ basic: 2, cone: 1 }), mix({ cone: 2, bucket: 1 }), mix({ basic: 2, cone: 2 })] },            // 55 伦敦2 →铁质坚果
+  { london: true, unlock: ['espike'], waves: [mix({ cone: 2, bucket: 1 }), mix({ bucket: 2, basic: 2 }), mix({ digger: 1, cone: 2 })] },        // 56 伦敦3 →电地刺
+  { london: true, unlock: ['hydropea'], waves: [mix({ bucket: 2, cone: 2 }), mix({ bike: 1, bucket: 2 }), mix({ cone: 3, bucket: 1 })] },         // 57 伦敦4 →水豆射手
+  { london: true, unlock: ['epopper'], waves: [mix({ bucket: 2, white: 1 }), mix({ white: 1, cone: 3 }), mix({ red: 1, bucket: 2, cone: 2 })] }, // 58 伦敦5 →电能豆（原本连刺滚球一起给，2026-12-05 拆一半给第 6 关）
+  { london: true, unlock: ['cactus'], waves: [mix({ bucket: 2, cone: 3 }), mix({ bike: 1, white: 1, cone: 2 }), mix({ bucket: 2, white: 1, cone: 3 })] }, // 59 伦敦6 →刺滚球（新增）
+  { london: true, unlock: [], waves: [mix({ bucket: 3, cone: 3 }), mix({ bike: 2, white: 1, digger: 1 }), mix({ red: 1, bucket: 2, white: 1, cone: 3 })] },                                                              // 60 伦敦7 收官关：纯打一场、不解锁植物（新增；原 BOSS 关去掉）
+  // —— 西安世界（61 起，共 12 关）：红黄地板+兵马俑；第 2 关解锁坚俑，之后每 3 关解锁一个生菜/菇；没有 BOSS（2026-12-05：第 12 关由跪射 BOSS 改成普通关）——
+  // 图鉴只有三种专属：普通兵马俑(basic/cone→terro)、跪射兵马俑(kneel)、骑骆驼僵尸(bike→camel)；木桶保留；西安没有自行车僵尸
+  { xian: true, unlock: [], waves: [mix({ basic: 2 }), mix({ basic: 2, cone: 1 })] },                                                    // 61 西安1
+  { xian: true, unlock: ['xnut'], waves: [mix({ basic: 2, cone: 1 }), mix({ cone: 2, bucket: 1 }), mix({ basic: 2, kneel: 1 })] },         // 62 西安2 跪射登场 →坚俑
+  { xian: true, unlock: ['icelett'], waves: [mix({ basic: 2, cone: 1, kneel: 1 }), mix({ cone: 2, bucket: 1 }), mix({ basic: 2, cone: 2, kneel: 1 })] }, // 63 西安3 冰冻生菜
+  { xian: true, unlock: [], waves: [mix({ cone: 2, bucket: 1, kneel: 1 }), mix({ bucket: 2, basic: 2 }), mix({ cone: 2, kneel: 2 })] },       // 64 西安4
+  { xian: true, unlock: [], waves: [mix({ bucket: 2, cone: 2 }), mix({ bike: 1, bucket: 2 }), mix({ cone: 3, bucket: 1, kneel: 1 })] },        // 65 西安5 骑骆驼登场
+  { xian: true, unlock: ['goldlett'], waves: [mix({ bucket: 2, cone: 2, kneel: 1 }), mix({ cone: 3, kneel: 1 }), mix({ bucket: 3, cone: 2 })] }, // 66 西安6 金冻生菜
+  { xian: true, unlock: [], waves: [mix({ cone: 3, bucket: 1, kneel: 1 }), mix({ bucket: 2, kneel: 2 }), mix({ kneel: 2, cone: 3 })] },       // 67 西安7
+  { xian: true, unlock: [], waves: [mix({ bucket: 3, cone: 2, kneel: 1 }), mix({ kneel: 2, bucket: 2 }), mix({ cone: 3, bucket: 2, bike: 1 })] }, // 68 西安8
+  { xian: true, unlock: ['shine'], waves: [mix({ bucket: 3, kneel: 2 }), mix({ kneel: 2, cone: 3 }), mix({ kneel: 3, bucket: 2 })] },          // 69 西安9 闪耀菇
+  { xian: true, unlock: [], waves: [mix({ kneel: 2, bucket: 3, bike: 1 }), mix({ bike: 2, kneel: 2 }), mix({ kneel: 3, bucket: 2, bike: 1 })] }, // 70 西安10
+  { xian: true, unlock: [], waves: [mix({ kneel: 3, bucket: 2, bike: 1 }), mix({ bike: 2, kneel: 3, bucket: 1 }), mix({ kneel: 3, bucket: 3 })] }, // 71 西安11
+  { xian: true, unlock: [], waves: [mix({ cone: 3, bucket: 2, kneel: 2 }), mix({ bucket: 3, kneel: 3 }), mix({ bike: 2, kneel: 3, bucket: 2 }), mix({ kneel: 4, bucket: 3, bike: 2 })] },                                                              // 72 西安12 收官关（原跪射 BOSS 关，2026-12-05 改成普通关：4 波硬仗）
 ];
 
 /** 初始就解锁的卡（第 1 关的奖励就是它俩，等于开局自带） */
@@ -226,10 +293,13 @@ export const DAYTIME_T = 25;       // 今天是白天卡持续
 export const FREEZE_T = 4;         // 冰冻秒数
 export const HOURGLASS_DELAY = 12; // 沙漏推迟秒数
 export const WIND_PUSH = 2;        // 大风吹退格数
-export const MECH_SUMMON_EVERY = 5;// 机甲召唤杂兵间隔
-export const MECH_BALL_EVERY = 16; // 机甲低头喷腐败球间隔
+export const MECH_SUMMON_EVERY = 10;// 僵王每10秒召唤一只（普通/路障/木桶）
+export const MECH_BALL_EVERY = 50; // 僵王每50秒喷一颗腐败球
 export const MECH_ROW_EVERY = 10;  // 机甲换行间隔
-export const BALL_HP = 3;          // 腐败球被寒冰打几次爆
+export const MECH_POOL: ZKind[] = ['basic', 'cone', 'bucket']; // 僵王只召唤这三种
+export const BALL_HP = 3;          // 腐败球血量：寒冰弹一发 -1（3 发打爆）
+export const BALL_FROST_DMG = 3;   // 冰霜菇种下时的寒气对每颗腐败球扣多少（满血球一下炸掉，2026-12-05 用户定）
+export const BALL_AQUA_DMG = 1.5;  // 水豆子弹打腐败球一发扣多少（两发打爆，2026-12-05 用户定）
 export const MECH_ARRIVE = 60;     // 腐败机甲开局几秒登场（登场后第一波再等60秒）
 export const BALL_SPEED = 0.075;   // 腐败球每秒滚几格：普通僵尸速度(0.15)的一半
 // —— 二期常量 ——
@@ -262,6 +332,11 @@ export const BEAN_T: Partial<Record<PlantKind, { dur: number; int: number }>> = 
   wsun: { dur: 8, int: 1 }, wpea: { dur: 9, int: 0.5 }, wdbl: { dur: 9, int: 0.5 },
   wthrow: { dur: 9, int: 0.5 }, wshroom: { dur: 9, int: 0.5 }, wevo: { dur: 9, int: 0.5 },
   wapple: { dur: 9, int: 0.5 }, // 苹果守卫近战变 0.5 秒一刀
+  // —— 伦敦世界能开大的：射手/产阳光类套原版加速模板 ——
+  lsun: { dur: 8, int: 1 }, lpea: { dur: 9, int: 0.5 }, epopper: { dur: 9, int: 0.5 },
+  hydropea: { dur: 9, int: 0.5 },
+  // —— 通用解锁植物 ——
+  peachsword: { dur: 9, int: 0.4 }, // 桃花剑客大招：0.4 秒一剑
 };
 
 // ══════════ 外星来客（打穿 BOSS 后解锁的新游戏）══════════
@@ -322,3 +397,71 @@ export function wildCards(doneLevels: number): PlantKind[] {
   for (let i = WILD_FROM; i <= doneLevels && i < LEVELS.length; i++) out.push(...LEVELS[i].unlock);
   return out;
 }
+
+// ══════════ 伦敦世界 ══════════
+export const LONDON_FROM = 54;       // LEVELS 下标 54 起是伦敦关卡（共7关：54-60，没有 BOSS）
+export const LONDON_WATER: [number, number][] = [[0, 2], [1, 6], [3, 1], [4, 7]]; // 每局固定4个水潭 [行,列]
+export const RAIL_COL = 4;           // 第5列是轨道（左起第5列=下标4），可以种植物
+export const TRAIN_EVERY = 32;       // 每32秒一列火车
+export const TRAIN_WARN = 3;         // 火车来前几秒亮红灯预警
+export const TRAIN_SPEED = 1.5;      // 火车每秒走几格（纵向穿过轨道列）
+export const LPEA_DMG = 2.5;         // 铁豆射手子弹伤害
+export const TNUT_HP_MUL = 2, TNUT_GOLD_HP = 800; // 铁质坚果2倍血；大招金甲=普通坚果10倍(80*10)
+export const CACTUS_DMG = 1.5, CACTUS_EVERY = 10, CACTUS_VX = 7, CACTUS_DWELL = 0.2; // 刺滚球
+export const EPOPPA_STUN = 0.5;      // 电能豆麻痹秒数
+export const ESPIKE_DPS_MUL = 3;     // 电地刺伤害倍数
+export const HYDRO_DMG = 1.5, HYDRO_PIERCE = 0.3; // 水豆射手伤害/穿透概率
+/** 伦敦换皮（2026-12-05）：关卡表照旧写路障/自行车，刷出来时换成手枪僵尸/老爷车手枪僵尸——都不吃植物、只会开枪 */
+export const LONDON_REMAP: Partial<Record<ZKind, ZKind>> = { cone: 'pistol', bike: 'car' };
+/** 开枪僵尸（手枪僵尸/老爷车手枪僵尸） */
+export const GUNNER_KINDS: ZKind[] = ['pistol', 'car'];
+export const PISTOL_WALK = 3, PISTOL_EVERY = 2, PISTOL_DMG = 1, PISTOL_VX = 5; // 往前走几格打一发 / 被植物挡住几秒开一枪 / 一发扣几点血 / 子弹每秒飞几格
+/** 伦敦版已解锁植物（按伦敦关卡进度，doneLevels=绝对下标） */
+export function londonCards(doneLevels: number): PlantKind[] {
+  const out: PlantKind[] = ['lsun', 'lpea']; // 伦敦第1关开场自带向日葵+铁豆射手
+  for (let i = LONDON_FROM; i <= doneLevels && i < LEVELS.length; i++) out.push(...LEVELS[i].unlock);
+  return out;
+}
+
+// ══════════ 西安世界 ══════════
+export const XIAN_FROM = 61;         // LEVELS 下标 61 起是西安关卡（共12关：61-72，没有 BOSS；伦敦补了两关所以整体后移一格）
+export const XIAN_REMAP: Partial<Record<ZKind, ZKind>> = { basic: 'terro', cone: 'terro', bike: 'camel', balloon: 'terro' }; // 西安换皮：路障/自行车/气球都没有（气球→普通兵马俑）
+export const KNEEL_RANGE = [1.2, 3.4] as const;  // 跪射兵马俑停在离植物这个距离开火
+export const KNEEL_EVERY = 1.1, KNEEL_DMG = 4;  // 跪射间隔/每发伤害
+export const LETTUCE_FREEZE = 6, GOLD_FREEZE = 10, SHINE_FREEZE = 8, GOLD_DMG = 4; // 生菜效果
+/** 西安版已解锁植物 */
+export function xianCards(doneLevels: number): PlantKind[] {
+  const out: PlantKind[] = ['pea', 'sunflower']; // 西安第1关开场自带豌豆+向日葵
+  for (let i = XIAN_FROM; i <= doneLevels && i < LEVELS.length; i++) out.push(...LEVELS[i].unlock);
+  return out;
+}
+
+// ══════════ 通用解锁植物（选关界面领取）══════════
+/** 五个世界的通关进度（0~各自总关数） */
+export interface PvzProgress { main: number; alien: number; wild: number; london: number; xian: number }
+export interface MetaUnlock {
+  kind: PlantKind; cn: string; cost: number;
+  need: string;                 // 条件说明（界面显示）
+  met: (p: PvzProgress) => boolean;
+  prog: (p: PvzProgress) => number; // 当前进度数（显示 x/y 用）
+  target: number;
+}
+export const META_UNLOCKS: MetaUnlock[] = [
+  { kind: 'icetorch', cn: '冰炬', cost: 75, need: '通关原版冒险15关', target: 15,
+    met: (p) => p.main >= 15, prog: (p) => p.main },
+  { kind: 'futuretorch', cn: '未来炬', cost: 105, need: '通关外星来客10关', target: 10,
+    met: (p) => p.alien >= 10, prog: (p) => p.alien },
+  { kind: 'swordtorch', cn: '扬刀树桩', cost: 85, need: '通关狂野世界10关', target: 10,
+    met: (p) => p.wild >= 10, prog: (p) => p.wild },
+  { kind: 'watertorch', cn: '水豆树桩', cost: 65, need: '通关伦敦世界4关', target: 4,
+    met: (p) => p.london >= 4, prog: (p) => p.london },
+  { kind: 'peachsword', cn: '桃花剑客', cost: 85, need: '全部关卡合计通关45关', target: 45,
+    met: (p) => p.main + p.alien + p.wild + p.london + p.xian >= 45,
+    prog: (p) => p.main + p.alien + p.wild + p.london + p.xian },
+  { kind: 'bananacannon', cn: '香蕉炮', cost: 125, need: '通关西安世界4关', target: 4,
+    met: (p) => p.xian >= 4, prog: (p) => p.xian },
+];
+/** 通用树桩植物：子弹穿过自己才触发效果（不攻击） */
+export const TORCH_PLANTS: PlantKind[] = ['icetorch', 'futuretorch', 'swordtorch', 'watertorch'];
+/** 西安生菜类：种下立刻生效然后消失（同冰霜菇） */
+export const LETTUCE_PLANTS: PlantKind[] = ['icelett', 'goldlett', 'shine'];

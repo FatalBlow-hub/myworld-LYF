@@ -1,7 +1,7 @@
 /** PVZ 助力卡效果 — 从 engine.ts 拆出的卡面逻辑（控制文件行数） */
 import type { PvzSim } from './engine';
 import {
-  ROWS, COLS, PLANTS, CARDS, CardKind, PlantKind, BEAN_T,
+  ROWS, COLS, PLANTS, CARDS, CardKind, PlantKind, BEAN_T, TNUT_GOLD_HP,
   SUN_RATE_T, ATK_RATE_T, DAYTIME_T, HOURGLASS_DELAY, WIND_PUSH,
 } from './data';
 
@@ -63,6 +63,9 @@ export function useBeanOn(sim: PvzSim, row: number, col: number): string | null 
   } else if (p.kind === 'soulweed') {
     // 蓝魂草大招：全屏僵尸先冻 1 秒再缓 4 秒
     for (const z of sim.zombies) if (!z.dead && z.state !== 'gone') { z.freezeT = Math.max(z.freezeT, 1); z.slowT = Math.max(z.slowT, 5); }
+  } else if (p.kind === 'tnut') {
+    // 铁质坚果大招：变金甲坚果，血量=普通坚果10倍
+    p.goldArmor = true; p.hp = TNUT_GOLD_HP;
   } else {
     const d = BEAN_T[p.kind];
     if (!d) return '这棵植物放不了大招';

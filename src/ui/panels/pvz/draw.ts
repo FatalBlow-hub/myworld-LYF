@@ -1,9 +1,10 @@
 /** 植物大战僵尸·画布渲染 — 卡片栏/草坪/植物/僵尸/弹道/阳光/助力卡/腐败球/播报 */
 
-import { COLS, ROWS, PLANTS, CARDS } from './data';
+import { COLS, ROWS, PLANTS, CARDS, RAIL_COL } from './data';
 import { PvzSim, SunToken } from './engine';
-import { drawPlant, drawZombie, setAlien, setWild } from './sprites';
+import { drawPlant, drawZombie, drawTrain, setAlien, setWild, setXian } from './sprites';
 import { ALIEN_P } from './data';
+import { trainWarn } from './london';
 
 export const PVZ_W = 400, PVZ_H = 640; // 竖屏电脑：上面信息栏+卡片栏，中间草坪，底下助力卡
 const CARD_H = 50;          // 顶部信息栏高（阳光/豆子/波次）
@@ -51,14 +52,30 @@ export function sunAt(sim: PvzSim, mx: number, my: number): SunToken | null {
 export function beanAt(mx: number, my: number): boolean { return mx >= 70 && mx <= 134 && my >= 8 && my <= 36; }
 
 export function drawPvz(c: CanvasRenderingContext2D, sim: PvzSim, sel: number, boostSel: number, levelNo: number, beanMode = false): void {
-  setAlien(sim.alien); setWild(sim.wild);
-  // 背景：白天草地（外星深蓝夜空 / 狂野黄昏）
-  c.fillStyle = sim.alien ? '#141c44' : sim.wild ? '#5a3a1a' : '#2a5424';
+  setAlien(sim.alien); setWild(sim.wild); setXian(sim.xian);
+  // 背景：白天草地（外星深蓝夜空 / 狂野黄昏 / 伦敦灰地 / 西安红黄）
+  c.fillStyle = sim.alien ? '#141c44' : sim.wild ? '#5a3a1a' : sim.london ? '#3a3f44' : sim.xian ? '#7a2a1a' : '#2a5424';
   c.fillRect(0, 0, PVZ_W, PVZ_H);
   // 草坪格子
   for (let r = 0; r < ROWS; r++) for (let col = 0; col < COLS; col++) {
-    c.fillStyle = sim.wild && col === 4 && sim.wildOrange ? '#e86a1a' : sim.wild ? ((r + col) % 2 ? '#e8c84a' : '#f8e08a') : sim.alien ? ((r + col) % 2 ? '#3a5ab8' : '#4a6ad8') : (r + col) % 2 ? '#4a8038' : '#55a044';
+    c.fillStyle = sim.waterTiles.has(`${r},${col}`) ? '#2a5a8a'
+      : sim.london ? ((r + col) % 2 ? '#6a6f75' : '#7d838a')
+      : sim.xian ? ((r + col) % 2 ? '#c83a2a' : '#e8b83a')
+      : sim.wild && col === 4 && sim.wildOrange ? '#e86a1a' : sim.wild ? ((r + col) % 2 ? '#e8c84a' : '#f8e08a') : sim.alien ? ((r + col) % 2 ? '#3a5ab8' : '#4a6ad8') : (r + col) % 2 ? '#4a8038' : '#55a044';
     c.fillRect(GX + col * CW, GY + r * CH, CW - 1, CH - 1);
+  }
+  // 伦敦：轨道列（第5列）画成铁轨 + 上方红绿灯
+  if (sim.london) {
+    const rx = GX + RAIL_COL * CW;
+    c.fillStyle = '#4a4a52'; c.fillRect(rx, GY, CW - 1, ROWS * CH); // 轨道底色
+    c.fillStyle = '#2a2a30';
+    for (let r = 0; r < ROWS; r++) c.fillRect(rx + 4, GY + r * CH + CH / 2 - 3, CW - 9, 6); // 枕木轨道
+    // 红绿灯：绿=安全，红=火车要来了/在跑
+    const warn = trainWarn(sim);
+    c.fillStyle = '#222'; c.fillRect(rx + CW / 2 - 8, GY - 16, 16, 14);
+    c.fillStyle = warn ? '#e83a3a' : '#3ae85a';
+    c.beginPath(); c.arc(rx + CW / 2, GY - 9, 4, 0, Math.PI * 2); c.fill();
+    if (warn) { c.fillStyle = '#fff'; c.font = '8px sans-serif'; c.textAlign = 'center'; c.fillText(`${Math.ceil(sim.trainT)}s`, rx + CW / 2, GY - 20); }
   }
   // 房子线（最左一列内缘）
   c.fillStyle = '#5a7a4a';
@@ -101,6 +118,13 @@ export function drawPvz(c: CanvasRenderingContext2D, sim: PvzSim, sel: number, b
   }
   // 僵尸
   for (const z of sim.zombies) if (!z.dead && z.state !== 'gone') drawZombie(c, z, GX + z.x * CW + CW / 2, GY + z.row * CH + CH - 6);
+  // 僵尸的子弹（伦敦手枪僵尸/老爷车）：和枪口一样高、朝左飞的铅弹，后面拖一道黄弹道
+  for (const s of sim.zshots) {
+    const x = GX + s.x * CW + CW / 2, y = GY + s.row * CH + CH - 26;
+    c.strokeStyle = '#ffd76a'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x + 8, y); c.lineTo(x + 2, y); c.stroke(); c.lineWidth = 1;
+    c.fillStyle = '#222'; c.beginPath(); c.arc(x, y, 2.5, 0, Math.PI * 2); c.fill();
+  }
   // 腐败球
   for (const b of sim.balls) {
     const x = GX + b.x * CW + CW / 2, y = GY + b.row * CH + CH / 2;
@@ -111,12 +135,20 @@ export function drawPvz(c: CanvasRenderingContext2D, sim: PvzSim, sel: number, b
     c.fillStyle = '#fff'; c.font = '9px sans-serif'; c.textAlign = 'center';
     c.fillText(String(b.hp), x, y + 3);
   }
+  // 伦敦火车：画在轨道列上（车头朝行进方向）
+  for (const t of sim.trains) drawTrain(c, GY + t.y * CH + CH / 2, GX + RAIL_COL * CW + CW / 2, t.dir, CH);
   // 弹道
   for (const pr of sim.projs) {
     const x = GX + pr.x * CW + CW / 2, y = GY + pr.row * CH + CH / 2 - 6;
     c.fillStyle = pr.kind === 'ice' ? '#9adcf8' : pr.kind === 'venom' ? '#3a9a2a'
-      : pr.kind === 'knife' ? '#e8823a' : pr.kind === 'arrow' ? '#5ad8a8' : pr.kind === 'bomb' ? '#f8f8d8' : '#5ec84a';
-    c.beginPath(); c.arc(x, y, pr.kind === 'knife' || pr.kind === 'bomb' ? 6 : 4, 0, Math.PI * 2); c.fill();
+      : pr.kind === 'knife' ? '#e8823a' : pr.kind === 'arrow' ? '#5ad8a8' : pr.kind === 'bomb' ? '#f8f8d8'
+      : pr.kind === 'fire' ? '#f8882a' : pr.kind === 'pear' ? '#c8e85a' : pr.kind === 'aqua' ? '#4ab8e8'
+      : pr.kind === 'epea' ? '#8ae8ff' : pr.kind === 'roller' ? '#3a9a4a' : '#5ec84a';
+    if (pr.kind === 'epea') { // 电能豆：带电弧闪电
+      c.strokeStyle = '#8ae8ff'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(x, y - 8); c.lineTo(x - 2, y - 2); c.lineTo(x + 2, y - 2); c.lineTo(x - 1, y + 8); c.stroke(); c.lineWidth = 1;
+    }
+    c.beginPath(); c.arc(x, y, pr.kind === 'knife' || pr.kind === 'bomb' || pr.kind === 'roller' ? 6 : 4, 0, Math.PI * 2); c.fill();
   }
   // 顶部：阳光数 + 植物卡栏 + 关卡/播报
   c.fillStyle = 'rgba(0,0,0,.55)';

@@ -1,7 +1,7 @@
 /** 电脑「躲避 TNT」小游戏 — 对电脑方块按 M 开机：黑屏→蓝屏→开玩。
  *
  *  玩法（2026-11-01 设定）：
- *  - 场地：底下 10 个草方块，上面 5 格高；玩家是 5 个小方块连起来的小人，只能 ←→ 走（不能跳）
+ *  - 场地：底下 10 个草方块，上面 5 格高；玩家是 5 个小方块连起来的小人，←→ 走、空格/跳按钮腾空 2 格躲 0.75 秒
  *  - 第一关：开局 5 个黑 TNT 在顶行连着往下掉（1 秒 1 格），每 3 秒顶行再刷一个；被砸中就爆炸回黑屏
  *  - 撑过 120 秒进无尽模式：底排变灵魂草方块（游戏画面里的，挖不了），掉的是黑色天梯（每 2 秒刷一个、0.5 秒掉一格）
  *  - 无尽模式每多活 10 秒发岛币：单人 3 个；双人都在场每人 1.5 个；一个人死了另一个变回 3 个
@@ -30,7 +30,7 @@ const PLAYER_SPEED = 5.5;  // 玩家每秒走几列
 const HIT_RADIUS = 0.45;   // 被砸中的列距判定（半格不到一点，手下留情）
 const ZOMBIE_EVERY = 10;   // 无尽模式每几秒天上掉一个僵尸
 const ZOMBIE_SPEED = PLAYER_SPEED / 5; // 僵尸移速 = 玩家的 1/5
-const JUMP_T = 2;          // 跳起来腾几秒（期间不能再跳）
+const JUMP_T = 0.75;         // 跳起来腾空 0.75 秒（期间不能再跳），跳 2 格高
 
 /** 掉落物：出生时刻 + 列 + 种类（ladder=true 是黑色天梯，只在无尽模式刷） */
 interface Hazard { t: number; col: number; ladder: boolean }
@@ -90,7 +90,8 @@ export class TntGame {
   private zombies: { t: number; col: number }[] = []; // 无尽模式天降僵尸（落地后朝玩家走）
   private zombieN = 0;          // 已经刷了几只
   private zRng: () => number = Math.random; // 僵尸列号用种子流：双人两端一致
-  private jumpT = 0;            // 跳起来剩余秒数（>0 时在空中一格高）
+  private jumpT = 0;            // 跳起来剩余秒数（>0 时在空中两格高）
+  private jumpTouch = false;    // 跳按钮按下标记（触屏/鼠标点按钮用）
   private floaties: { text: string; t: number }[] = []; // 画面上飘的"+3 岛币"
 
   // —— 双人联机状态 ——
@@ -128,6 +129,14 @@ export class TntGame {
       b.addEventListener('mouseup', off);
       this.el.appendChild(b);
     }
+    // 跳按钮：屏幕正下方，PC/手机都能点；按了腾空 2 格躲 TNT（空格键也行）
+    const jb = document.createElement('button');
+    jb.className = 'tnt-jump';
+    jb.textContent = '跳';
+    const jump = (e: Event) => { e.preventDefault(); this.jumpTouch = true; };
+    jb.addEventListener('touchstart', jump, { passive: false });
+    jb.addEventListener('mousedown', jump);
+    this.el.appendChild(jb);
     // 菜单选游戏（竖屏）：上半屏 = 躲避 TNT，下半屏 = 植物大战僵尸
     this.el.addEventListener('click', (e) => {
       if (this.screen !== 'menu') return;
@@ -364,9 +373,9 @@ export class TntGame {
     if (right) this.playerCol += PLAYER_SPEED * dt;
     this.playerCol = Math.max(0, Math.min(W - 1, this.playerCol));
 
-    // 跳跃：按跳键腾一格 2 秒，空中不能再跳（空格）
+    // 跳跃：按跳键/点跳按钮腾空 2 格停 0.75 秒再落地，空中不能再跳（空格/跳按钮）
     if (this.jumpT > 0) this.jumpT -= dt;
-    else if (c.take('jump')) this.jumpT = JUMP_T;
+    else if (c.take('jump') || this.jumpTouch) { this.jumpT = JUMP_T; this.jumpTouch = false; }
 
     // 无尽模式：每 10 秒天上掉一个僵尸（落地后朝玩家走，速度是玩家的 1/5）
     if (this.elapsed > STAGE1_SECONDS) {
@@ -391,10 +400,10 @@ export class TntGame {
       if (this.peerBoomT > 0) this.peerBoomT -= dt;
     }
 
-    // 被砸中判定：掉落物走到 1~2 行（小人占这两格高）且列撞上 → 爆炸
+    // 被砸中判定：掉落物走到 1~2 行（小人占这两格高）且列撞上 → 爆炸；跳起来在空中躲得开
     for (const h of this.hazards) {
       const r = this.rowOf(h);
-      if ((r === 1 || r === 2) && Math.abs(h.col - this.playerCol) < HIT_RADIUS + 0.5) {
+      if (this.jumpT <= 0 && (r === 1 || r === 2) && Math.abs(h.col - this.playerCol) < HIT_RADIUS + 0.5) {
         this.die();
         this.draw();
         return;
@@ -453,7 +462,7 @@ export class TntGame {
       c.font = '18px sans-serif';
       c.fillText(this.d.visitActive() && this.screen === 'boot'
         ? '等对方也对着电脑按 M 一起玩…' : '马上开始…', width / 2, 220);
-      c.fillText('← → 或 A D 左右躲，没有跳', width / 2, 260);
+      c.fillText('← → 或 A D 左右躲，空格/点「跳」腾空躲 TNT', width / 2, 260);
       return;
     }
     if (this.screen === 'menu') {
@@ -513,8 +522,8 @@ export class TntGame {
       this.drawZombieSprite(zx, zy);
     }
 
-    // 玩家小人（5 个小方块：头 + 身体 + 俩胳膊 + 腿）；跳起来时往上一格
-    this.drawPlayer(this.playerCol, '#3a8ae8', true, this.jumpT > 0 ? 1 : 0);
+    // 玩家小人（5 个小方块：头 + 身体 + 俩胳膊 + 腿）；跳起来时腾空 2 格
+    this.drawPlayer(this.playerCol, '#3a8ae8', true, this.jumpT > 0 ? 2 : 0);
     if (this.coop) {
       if (this.peerBoomT > 0) this.drawBoom(this.peerCol, 1 - this.peerBoomT / 0.6);
       else if (this.peerAlive) this.drawPlayer(this.peerCol, '#e88a3a', false);

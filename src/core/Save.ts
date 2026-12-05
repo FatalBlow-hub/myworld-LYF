@@ -11,7 +11,7 @@ import type { ShopQuota } from '../world/economy/shopLimits';
 import { Hunger } from '../player/stats/Hunger';
 import { Inventory } from '../player/Inventory';
 import { PlayerBody } from '../player/motion/Physics';
-import { AIR, ROLLER_SKATES, Slots, Stack, SWORD_OF, WILLOW_BRANCH, WILLOW_LEAVES } from '../world/blocks/Block';
+import { AIR, FISH_ROD_USES, ROLLER_SKATES, Slots, Stack, SWORD_OF, WILLOW_BRANCH, WILLOW_LEAVES } from '../world/blocks/Block';
 import { FurnaceState, World } from '../world/World';
 import { SPORE_GROW_SECONDS, SPORE_PLANT_IDS } from '../world/terrain/mushrooms';
 import { Zombie, ZombieKind } from '../entities/mobs/Zombie';
@@ -145,6 +145,13 @@ export interface SaveData {
   pvz?: number;
   pvzAlien?: number;
   pvzWild?: number;
+  /** 伦敦/西安世界通关数 */
+  pvzLondon?: number;
+  pvzXian?: number;
+  /** 通用解锁植物的阳光罐余额（选关界面领取植物用） */
+  pvzSun?: number;
+  /** 已领取的通用植物 kind 列表 */
+  pvzUnlocks?: string[];
 }
 
 /** 列出所有存在的账号存档（顺手把旧版单存档搬成 1 号账号） */
@@ -302,6 +309,11 @@ export function buildSave(g: {
   pvzLevel?: number;
   pvzAlien?: number;
   pvzWild?: number;
+  pvzLondon?: number;
+  pvzXian?: number;
+  /** 阳光罐余额与已领取的通用植物 */
+  pvzSun?: number;
+  pvzUnlocks?: string[];
 }): SaveData {
   return {
     v: SAVE_VERSION,
@@ -352,6 +364,8 @@ export function buildSave(g: {
     zombieAttack: g.zombieAttack,
     zombieSpawn: g.zombieSpawn,
     pvz: g.pvzLevel ?? 0, pvzAlien: g.pvzAlien ?? 0, pvzWild: g.pvzWild ?? 0,
+    pvzLondon: g.pvzLondon ?? 0, pvzXian: g.pvzXian ?? 0,
+    pvzSun: g.pvzSun ?? 0, pvzUnlocks: g.pvzUnlocks ?? [],
   };
 }
 
@@ -369,7 +383,7 @@ function pendingWarriorSpot(world: World, spawn: { x: number; y: number; z: numb
 export function applySave(
   d: SaveData,
   into: { inv: Inventory; health: Health; hunger: Hunger; world: World; scene: THREE.Scene; animals: Animal[]; zombies: Zombie[]; drops: ItemDrop[]; tanks: Tank[]; challenge: Challenge; warriors: Warrior[]; archers: Archer[] },
-): { spawn: { x: number; y: number; z: number }; slot: number; learned: number[]; golden?: SaveData['golden']; paused: boolean; dayTime: number; date: GameDate; shopQuota: ShopQuota | undefined; blackMarket: BlackMarketState | undefined; zombieAttack: boolean; zombieSpawn: boolean; islandType: IslandType; everCreative: boolean; coins: number; pvz: number | undefined; pvzAlien?: number; pvzWild?: number } {
+): { spawn: { x: number; y: number; z: number }; slot: number; learned: number[]; golden?: SaveData['golden']; paused: boolean; dayTime: number; date: GameDate; shopQuota: ShopQuota | undefined; blackMarket: BlackMarketState | undefined; zombieAttack: boolean; zombieSpawn: boolean; islandType: IslandType; everCreative: boolean; coins: number; pvz: number | undefined; pvzAlien?: number; pvzWild?: number; pvzLondon?: number; pvzXian?: number; pvzSun?: number; pvzUnlocks?: string[] } {
   const { inv, health, hunger, world, scene, animals, zombies, drops, tanks, challenge, warriors, archers } = into;
   const copy = (dst: Slots, src: Slots) => src.forEach((s, i) => { dst[i] = s; });
   copy(inv.hotbar, d.inv.hotbar);
@@ -389,9 +403,11 @@ export function applySave(
     slots.forEach(normalizeSkates);
   }
   normalizeSkates(inv.held);
-  // 剑的耐久归位：JSON 存不住 Infinity（无尽之剑存下来变 null），读档时按剑种补回满耐久
+  // 剑的耐久归位：JSON 存不住 Infinity（无尽之剑存下来变 null），读档时按剑种补回满耐久；
+  // 鱼竿同理（2026-12-05 起一根一格、各带耐久）：老档里没记耐久的鱼竿补满
   const normalizeSword = (stack: Stack | null) => {
     if (stack && stack.id in SWORD_OF && stack.durability == null) stack.durability = SWORD_OF[stack.id].uses;
+    if (stack && stack.id in FISH_ROD_USES && stack.durability == null) stack.durability = FISH_ROD_USES[stack.id];
   };
   for (const slots of [inv.hotbar, inv.storage, inv.armor, inv.craftIn, inv.craftBig]) {
     slots.forEach(normalizeSword);
@@ -470,6 +486,10 @@ export function applySave(
     pvz: d.pvz,
     pvzAlien: d.pvzAlien,
     pvzWild: d.pvzWild,
+    pvzLondon: d.pvzLondon,
+    pvzXian: d.pvzXian,
+    pvzSun: d.pvzSun,
+    pvzUnlocks: d.pvzUnlocks,
     islandType: normalizeIslandType(d.islandType) ?? randomIslandType(),
     everCreative: Boolean(d.everCreative || d.mode === 'creative'),
     coins: d.coins ?? 0,

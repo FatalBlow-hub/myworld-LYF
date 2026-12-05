@@ -180,8 +180,8 @@ export const DYE_SWAN = 133;        // 天鹅黄颜料：淡淡的奶黄色
 export const DYE_LIGHTGREEN = 134;  // 淡草绿颜料
 export const DYE_STAR = 135;        // 星空色颜料：闪着星光的蓝紫色
 export const CHALLENGE_HOUSE = 136; // 挑战房：64 石头 + 1 门做出来，放 5×5 平地变成打怪房
-export const CHALLENGE_STONE = 137; // 挑战石：挑战房的墙，挖不动
-export const CHALLENGE_DOOR = 138;  // 挑战门：对着按 M 交门票开打，也挖不动
+export const CHALLENGE_STONE = 137; // 挑战石：挑战房的墙，挖的时长和石头一样（挖下来是它自己）
+export const CHALLENGE_DOOR = 138;  // 挑战门：对着按 M 交门票开打；也挖得动，时长同石头
 export const CARROT = 139;        // 胡萝卜：种子也是收成，对着草地/泥土按 L 种，吃一根回一颗心
 export const CARROT_SEED = 140;   // 胡萝卜芽：刚种下去一点点绿
 export const CARROT_SPROUT = 141; // 胡萝卜小苗
@@ -646,10 +646,10 @@ export const BLOCKS: Record<number, BlockDef> = {
   [WHEEL]:           { cn: '轮子',   tex: { top: 'wheel', side: 'wheel' }, solid: false, seeThrough: true, hardness: 0, item: true },
   [TANK]:            { cn: '坦克',   tex: { top: 'tank', side: 'tank' }, solid: false, seeThrough: true, hardness: 0, item: true },
   [TANK_BULLET]:     { cn: '炮弹',   tex: { top: 'tank_bullet', side: 'tank_bullet' }, solid: false, seeThrough: true, hardness: 0, item: true },
-  // 挑战房：道具放下后自己长成 5×5×5 石头房；墙和门都是基岩级硬度，挖不动
+  // 挑战房：道具放下后自己长成 5×5×5 石头房；墙和门挖得动，硬度同石头（2026-12-05 用户定，原来是 Infinity 挖不动）
   [CHALLENGE_HOUSE]: { cn: '挑战房', tex: { top: 'challenge', side: 'challenge' }, solid: false, seeThrough: true, hardness: 0, item: true },
-  [CHALLENGE_STONE]: { cn: '挑战石', tex: { top: 'challenge_stone', side: 'challenge_stone' }, solid: true, seeThrough: false, hardness: Infinity },
-  [CHALLENGE_DOOR]:  { cn: '挑战门', tex: { top: 'challenge_door', side: 'challenge_door' }, solid: true, seeThrough: true, hardness: Infinity, targetable: true },
+  [CHALLENGE_STONE]: { cn: '挑战石', tex: { top: 'challenge_stone', side: 'challenge_stone' }, solid: true, seeThrough: false, hardness: 2 },
+  [CHALLENGE_DOOR]:  { cn: '挑战门', tex: { top: 'challenge_door', side: 'challenge_door' }, solid: true, seeThrough: true, hardness: 2, targetable: true },
   // 胡萝卜四阶段：跟水稻一套规矩，就是种在地里不在水里
   [CARROT_SEED]:    { cn: '胡萝卜芽',   tex: { top: 'carrot_seed', side: 'carrot_seed' }, solid: false, seeThrough: true, hardness: 0.05, shape: 'cross', targetable: true, drop: CARROT },
   [CARROT_SPROUT]:  { cn: '胡萝卜小苗', tex: { top: 'carrot_sprout', side: 'carrot_sprout' }, solid: false, seeThrough: true, hardness: 0.05, shape: 'cross', targetable: true, drop: CARROT },
@@ -803,7 +803,7 @@ export const ALL_ITEMS = [
   RUBBER, WHEEL, TANK, TANK_BULLET,
   // 井盖 + 星空染色台 + 新地毯 + 新颜料
   MANHOLE, STAR_DYE_TABLE, ...CARPET_EXTRA, CARPET_STAR, ...DYE_NEW,
-  // 挑战房道具（挑战石/挑战门挖不动也不单卖，只能盖出来）
+  // 挑战房道具（挑战石/挑战门不单卖，只能盖出来；2026-12-05 起挖得动，挖下来能当方块用）
   CHALLENGE_HOUSE,
   CARROT,
   FEATHER_WHITE, FEATHER_GRAY, FEATHER_GREEN, FEATHER_BLUE, FEATHER_YELLOW, FEATHER_BLACK,

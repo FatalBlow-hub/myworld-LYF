@@ -1,12 +1,12 @@
 /** 背包 — 格子制：快捷栏 9 格 + 储物 27 格 + 装备 4 格 + 合成 2×2，鼠标捏着东西搬来搬去 */
 
 import { BLACK_PICK, SKATES, STACK_MAX } from '../config';
-import { BLACK_PICKAXE, LIQUID_FILL, ROLLER_SKATES, Slots, Stack, SWORD_OF, WAISTBAG_CAPACITY, WAISTBAG_SLOT, isWaistbag, liquidCapOf } from '../world/blocks/Block';
+import { BLACK_PICKAXE, FISH_ROD_USES, LIQUID_FILL, ROLLER_SKATES, Slots, Stack, SWORD_OF, WAISTBAG_CAPACITY, WAISTBAG_SLOT, isWaistbag, liquidCapOf } from '../world/blocks/Block';
 
-/** 一格最多叠几个：液体容器装的是"格数"（瓶 1 格、桶 3 格）；轮滑鞋/黑色木镐/剑独占一格，耐久另外记录 */
+/** 一格最多叠几个：液体容器装的是"格数"（瓶 1 格、桶 3 格）；轮滑鞋/黑色木镐/剑/钓鱼竿独占一格，耐久另外记录 */
 export function stackMaxFor(id: number): number {
   if (id in LIQUID_FILL) return liquidCapOf(LIQUID_FILL[id].bucket);
-  if (id === ROLLER_SKATES || id === BLACK_PICKAXE || id in SWORD_OF || isWaistbag(id)) return 1;
+  if (id === ROLLER_SKATES || id === BLACK_PICKAXE || id in SWORD_OF || id in FISH_ROD_USES || isWaistbag(id)) return 1;
   return STACK_MAX;
 }
 import { CraftMatch } from '../world/recipes/Recipes';
@@ -15,11 +15,13 @@ import { GameMode } from './stats/Health';
 export type { Slots, Stack };
 
 function newStack(id: number, count: number, durability?: number): Stack {
-  // 轮滑鞋按摔倒次数记耐久；黑色木镐按挖掉的方块数记耐久（挖满 30 个就没了）；剑按还能砍几刀记
+  // 轮滑鞋按摔倒次数记耐久；黑色木镐按挖掉的方块数记耐久（挖满 30 个就没了）；剑按还能砍几刀记；鱼竿按还能钓几条记
   if (id === ROLLER_SKATES) return { id, count, durability: durability ?? SKATES.MAX_FALLS };
   if (id === BLACK_PICKAXE) return { id, count, durability: durability ?? BLACK_PICK.USES };
   const sword = SWORD_OF[id];
   if (sword) return { id, count, durability: durability ?? sword.uses };
+  const rod = FISH_ROD_USES[id];
+  if (rod) return { id, count, durability: durability ?? rod };
   return { id, count };
 }
 
