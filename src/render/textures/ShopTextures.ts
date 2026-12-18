@@ -1,4 +1,4 @@
-/** 商店与椰子树贴图 — 程序化画椰子树的木头/四瓣叶/椰子、7 种饮料瓶、3 档小战士召唤蛋 */
+/** 商店与椰子树贴图 — 程序化画椰子树的木头/四瓣叶/椰子、7 种饮料瓶（原小战士蛋已移除） */
 
 import { Painter, TILE, fill, shade, speckle } from './TextureUtils';
 
@@ -6,8 +6,8 @@ const GLASS = '#cfe8f0';        // 玻璃瓶身
 const GLASS_DARK = '#8fb8c4';   // 玻璃暗面
 const CAP = '#7a5a30';          // 瓶盖（软木塞）
 
-/** 竖着的一只玻璃瓶：瓶盖 + 瓶颈 + 瓶身 + 里面一种颜色的饮料 */
-const bottle = (liquid: string, cap = CAP): Painter => (c, x, y) => {
+/** 竖着的一只玻璃瓶：瓶盖 + 瓶颈 + 瓶身 + 里面一种颜色的饮料（饮料和新加的「茶」共用，所以导出） */
+export const bottle = (liquid: string, cap = CAP): Painter => (c, x, y) => {
   const px = (dx: number, dy: number, w: number, h: number, col: string) => {
     c.fillStyle = col;
     c.fillRect(x + dx, y + dy, w, h);
@@ -40,23 +40,6 @@ const flipBottle = (liquid: string): Painter => (c, x, y) => {
   c.fillRect(x + 6, y + 10, 4, 1);   // 箭头横线
   c.fillRect(x + 5, y + 9, 1, 3);    // 左端竖钩
   c.fillRect(x + 9, y + 9, 1, 1);    // 右端尖
-};
-
-/** 一颗蛋：底宽顶尖的椭圆 + 高光 + 斑点，三档换色 */
-const egg = (base: string, light: string, spot: string): Painter => (c, x, y) => {
-  const px = (dx: number, dy: number, w: number, h: number, col: string) => {
-    c.fillStyle = col;
-    c.fillRect(x + dx, y + dy, w, h);
-  };
-  px(6, 1, 4, 2, base);
-  px(5, 3, 6, 1, base);
-  px(4, 4, 8, 8, base);
-  px(5, 12, 6, 2, base);
-  px(6, 14, 4, 1, shade(base, -30));
-  px(5, 4, 2, 4, light);                   // 高光
-  px(6, 2, 1, 2, light);
-  c.fillStyle = spot;
-  for (const [sx, sy] of [[8, 5], [6, 8], [9, 10], [7, 12], [10, 7]]) c.fillRect(x + sx, y + sy, 1, 1);
 };
 
 export const SHOP_PAINTERS: Record<string, Painter> = {
@@ -175,8 +158,4 @@ export const SHOP_PAINTERS: Record<string, Painter> = {
     px(10, 5, 1, 1, '#9ae8ff');
   },
 
-  // —— 三档小战士召唤蛋 ——
-  egg_warrior_normal: egg('#dfe4ea', '#ffffff', '#8fa8c0'),
-  egg_warrior_advanced: egg('#8a5fd0', '#c0a0f0', '#5a34a0'),
-  egg_warrior_epic: egg('#e0a020', '#ffe08a', '#c03020'),
 };

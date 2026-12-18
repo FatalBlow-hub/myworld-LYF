@@ -2,8 +2,11 @@
 import type { PvzSim } from './engine';
 import {
   ROWS, COLS, PLANTS, CARDS, CardKind, PlantKind, BEAN_T, TNUT_GOLD_HP,
-  SUN_RATE_T, ATK_RATE_T, DAYTIME_T, HOURGLASS_DELAY, WIND_PUSH,
+  SUN_RATE_T, ATK_RATE_T, DAYTIME_T, HOURGLASS_DELAY, WIND_PUSH, plantCn,
 } from './data';
+import { SPACE_SKIN } from './space-data';
+import { JADE_CARD_GEMS, JADE_CARD_FREEZE } from './jade-data';
+import { isBossKind } from './boss';
 
 /** 使用一张助力卡（一次性生效），返回提示文案 */
 export function applyCard(sim: PvzSim, kind: CardKind): string {
@@ -28,6 +31,14 @@ export function applyCard(sim: PvzSim, kind: CardKind): string {
       }
       break;
     case 'freePlant': sim.freeNext = true; break;
+    // —— 翡翠之城专属三张（2026-12-13 用户定）——
+    case 'gems150': sim.gems += JADE_CARD_GEMS; break; // 翡翠小补：直接 +150 翡翠之石
+    case 'emFreeze': // 翡翠冻：全场僵尸被翡翠冰块冻 5 秒（车和 BOSS 照旧免疫）
+      for (const z of sim.zombies) if (!z.dead && z.state !== 'gone') sim.emeraldFreeze(z, JADE_CARD_FREEZE);
+      break;
+    case 'emShiny': // 今日翡翠闪耀日：屏幕内（已经走上草坪）的僵尸直接死亡；还在屏幕外往里走的不算，所以不等于直接通关。
+      for (const z of sim.zombies) if (!z.dead && z.state !== 'gone' && z.x < COLS - 0.5 && !isBossKind(z.kind)) sim.hurt(z, z.hp);
+      break;
   }
   return `用了助力卡「${d.cn}」！`;
 }
@@ -38,7 +49,8 @@ function dropPlant(sim: PvzSim, kind: PlantKind): void {
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!sim.plantAt(r, c)) empty.push([r, c]);
   for (let n = 0; n < 2 && empty.length; n++) {
     const [r, c] = empty.splice(Math.floor(Math.random() * empty.length), 1)[0];
-    sim.plants.push({ kind, row: r, col: c, hp: PLANTS[kind].hp, t: 0, chew: 0 });
+    // 外星来客的关卡里白送的是太空版（带太空效果，和这一关的植物一致）；别的世界照旧送原版
+    sim.plants.push({ kind, space: sim.alien && SPACE_SKIN[kind] !== undefined, row: r, col: c, hp: PLANTS[kind].hp, t: 0, chew: 0 });
   }
 }
 
@@ -72,6 +84,6 @@ export function useBeanOn(sim: PvzSim, row: number, col: number): string | null 
     p.boostT = d.dur;
   }
   sim.beans--;
-  sim.pushLog(`${PLANTS[p.kind].cn}吃了能量豆，放大招了！`);
+  sim.pushLog(`${plantCn(p.kind, p.space)}吃了能量豆，放大招了！`);
   return null;
 }

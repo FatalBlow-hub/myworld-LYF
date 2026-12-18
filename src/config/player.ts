@@ -14,6 +14,11 @@ export const GOLDEN = {
   PICKAXE_COOLDOWN: 0.5,
 };
 
+/** 无尽之镐（2026-12-18 用户定）：挖速是空手的 3.5 倍、耐久无限、不能卖；只能放装备栏第 3 格生效 */
+export const ENDLESS_PICK = {
+  SPEED: 3.5,   // 挖掘速度倍率（空手 1、金稿 3）
+};
+
 
 export const SPAWN = {
   RANGE: 20000, // 随机出生点离家最远距离（格）
@@ -126,7 +131,7 @@ export const KEYS = {
   split: ['KeyK'],
   eat: ['KeyE'],
   toggleHunger: ['KeyO'],
-  toggleZombieSpawn: ['KeyN'],
+  toggleView: ['KeyN'], // 切换视角：第三视角（正面） ↔ 第一视角
   pause: ['Escape'],
   save: ['Digit1', 'Numpad1'], // 手动存档
   respawn: ['Digit3', 'Numpad3'], // 回城：瞬移回重生点（不掉血不死）

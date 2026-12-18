@@ -71,10 +71,19 @@ function rotateBox(b: Box, rot: number): Box {
   return [x0, y0, z0, x1, y1, z1];
 }
 
-/** 碰撞盒：玩家和动物撞不撞得上按这些算 */
-export function solidBoxes(id: number, meta: number): Box[] {
+/** 碰撞盒：玩家和动物撞不撞得上按这些算。
+ *  withLeaf = 开着的门板也算（只有玩家走位传 true，见 Physics.moveAxis）：
+ *  门开着时门板画在门洞侧面，原来那块板没有碰撞，人能直接穿过去（2026-12-13 用户报障）。
+ *  小怪/动物不传：它们不会贴墙滑，算了会卡死在门口，照旧能挤过门板 */
+export function solidBoxes(id: number, meta: number, withLeaf = false): Box[] {
   const def = BLOCKS[id];
-  if (!def?.solid) return [];
+  if (!def) return [];
+  // 门板：关门在面朝玩家那一条边，开门转到侧边——转法和 renderBoxes 一样，人撞的就是画出来的那块板
+  if (def.doorPanel) {
+    if (id === DOOR_OPEN && !withLeaf) return [];
+    return DOOR_PANEL.map((b) => rotateBox(b, (meta + (id === DOOR_OPEN ? 0 : 3)) % 4));
+  }
+  if (!def.solid) return [];
   switch (def.shape) {
     case 'slab': return SLAB;
     case 'stairs': return STAIR.map((b) => rotateBox(b, meta));
@@ -83,7 +92,7 @@ export function solidBoxes(id: number, meta: number): Box[] {
     case 'carpet': return CARPET_BOX;
     case 'bed': return BED_BOX;
     case 'bamboo': return BAMBOO_COLUMN;
-    default: return def.doorPanel ? DOOR_PANEL.map((b) => rotateBox(b, (meta + 3) % 4)) : FULL;
+    default: return FULL;
   }
 }
 
@@ -102,7 +111,7 @@ export function renderBoxes(id: number, meta: number): Box[] {
     case 'sign': return [...SIGN_POLE, rotateBox(SIGN_BOARD, meta)];
     case 'cross': return [];
     case 'bamboo': return BAMBOO_COLUMN;
-    // 门板：关门在面朝玩家那一条边，开门转到侧边（转90°）；doorPanel 且实心的才有碰撞
+    // 门板：关门在面朝玩家那一条边，开门转到侧边（转90°）
     default: return def?.doorPanel ? DOOR_PANEL.map((b) => rotateBox(b, (meta + (id === DOOR_OPEN ? 0 : 3)) % 4)) : FULL;
   }
 }

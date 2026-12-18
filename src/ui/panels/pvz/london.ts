@@ -4,7 +4,7 @@
  *  每 32 秒一列火车纵向穿行，碾碎轨道上的植物、撞死轨道列里的僵尸；轨道上方有红绿灯。 */
 
 import {
-  COLS, ROWS, PLANTS, ZOMBIES, SUNFLOWER_EVERY, SUN_VALUE, BEAN_T,
+  COLS, ROWS, plantCn, ZOMBIES, SUNFLOWER_EVERY, SUN_VALUE, BEAN_T,
   RAIL_COL, TRAIN_EVERY, TRAIN_WARN, TRAIN_SPEED, LPEA_DMG, CACTUS_DMG, CACTUS_EVERY, CACTUS_VX,
   ESPIKE_DPS_MUL, HYDRO_DMG, VEHICLES,
 } from './data';
@@ -20,7 +20,7 @@ export function tickLondon(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[]): 
   const sunMul = sim.sunRateT > 0 ? 2 : 1;
   switch (p.kind) {
     case 'lsun': // 向日葵：和普通向日葵完全一样
-      if (p.t >= (boosted ? beanInt : SUNFLOWER_EVERY / sunMul)) { p.t = 0; sim.sunNear(p, SUN_VALUE); }
+      if (p.t >= (boosted ? beanInt : SUNFLOWER_EVERY / sunMul / sim.sunEarMul(p))) { p.t = 0; sim.sunNear(p, SUN_VALUE); }
       return true;
     case 'lpea': // 铁豆射手：子弹伤害为豌豆 2.5 倍
       if (inRow.length && p.t >= (boosted ? beanInt : sim.atkInterval(1.4))) {
@@ -38,7 +38,7 @@ export function tickLondon(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[]): 
       return true;
     case 'sponge': // 吸水海绵：种下就消失（填平水潭在 plant() 里做）
       return true;
-    case 'epopper': // 电能豆射手：电豌豆命中麻痹 0.5 秒
+    case 'epopper': // 电能豆射手：电豌豆命中麻痹 0.5 秒，1/3 概率往后击退 0.5 格（命中结算在 combat.ts）
       if (inRow.length && p.t >= (boosted ? beanInt : sim.atkInterval(1.4))) {
         p.t = 0;
         sim.projs.push({ kind: 'epea', row: p.row, x: p.col + 0.4, vx: 3.5, tx: COLS + 1, dmg: 1 });
@@ -81,7 +81,7 @@ export function tickTrains(sim: PvzSim, dt: number): void {
     const r1 = Math.min(ROWS - 1, Math.floor(Math.max(prevY, t.y) + 0.4));
     for (let r = r0; r <= r1; r++) {
       const p = sim.plantAt(r, RAIL_COL);
-      if (p && p.hp > 0) { p.hp = 0; sim.pushLog(`火车碾碎了${PLANTS[p.kind].cn}！`); }
+      if (p && p.hp > 0) { p.hp = 0; sim.pushLog(`火车碾碎了${plantCn(p.kind, p.space)}！`); }
       for (const z of sim.zombies) {
         if (z.dead || z.row !== r || ZOMBIES[z.kind].flying) continue;
         if (Math.abs(z.x - (RAIL_COL + 0.5)) < 0.9) sim.hurt(z, 999); // 撞死

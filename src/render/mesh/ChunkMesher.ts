@@ -73,6 +73,7 @@ function pushQuad(
   ao: readonly [number, number, number, number] = DEFAULT_AO,
   shade = 1,
   effects: readonly [number, number, number, number] = DEFAULT_EFFECT,
+  light = 1,
 ): void {
   const base = g.pos.length / 3;
   for (let i = 0; i < 4; i++) {
@@ -82,7 +83,7 @@ function pushQuad(
       uvRect[0] + QUAD_UV[i][0] * (uvRect[2] - uvRect[0]),
       uvRect[1] + (flipY ? 1 - QUAD_UV[i][1] : QUAD_UV[i][1]) * (uvRect[3] - uvRect[1]),
     );
-    const c = ao[i] * shade;
+    const c = ao[i] * shade * light;
     g.color.push(c, c, c);
     g.effect.push(effects[i]);
   }
@@ -111,6 +112,65 @@ function texOf(tex: BlockDef['tex'], faceTex: string): string {
 
 /** 邻居是不是不透光的完整方块（是的话贴着的面不用画） */
 function opaqueCube(id: number): boolean {
+  const d = BLOCKS[id];
+  return !!d && d.solid && !d.seeThrough && !d.shape && !d.doorPanel;
+}
+
+/** 天空光等级上限（0 = 完全没光，封闭洞穴/室内就是 0） */
+const SKY_MAX = 15;
+
+/**
+ * 算一个区块的天空光（0~15）：先按列从上往下灌直射天光（遇到不透光方块就挡住），
+ * 再从有光格向四周做 BFS 衰减扩散（每走一格 -1，最多传 14 格）。
+ * 只算本区块内部；区块外的边界格子用“头顶有没有遮挡”兜底。
+ */
+function computeSkyLight(world: World, cx: number, cz: number): Uint8Array {
+  const S = CHUNK.SIZE, H = CHUNK.HEIGHT;
+  const light = new Uint8Array(S * H * S);
+  const opaque = new Uint8Array(S * H * S);
+  const baseX = cx * S, baseZ = cz * S;
+  const queue: number[] = [];
+  for (let x = 0; x < S; x++) {
+    for (let z = 0; z < S; z++) {
+      let open = true;
+      for (let y = H - 1; y >= 0; y--) {
+        const i = (y * S + z) * S + x;
+        const op = lightOpaque(world.getBlock(baseX + x, y, baseZ + z));
+        opaque[i] = op ? 1 : 0;
+        if (op) open = false;
+        else if (open) {
+          light[i] = SKY_MAX;
+          queue.push(i);
+        }
+      }
+    }
+  }
+  let head = 0;
+  while (head < queue.length) {
+    const i = queue[head++];
+    const l = light[i];
+    if (l <= 1) continue;
+    const nl = l - 1;
+    const x = i % S;
+    const z = Math.floor(i / S) % S;
+    const y = Math.floor(i / (S * S));
+    const relax = (ni: number): void => {
+      if (opaque[ni] || light[ni] >= nl) return;
+      light[ni] = nl;
+      queue.push(ni);
+    };
+    if (x > 0) relax(i - 1);
+    if (x < S - 1) relax(i + 1);
+    if (z > 0) relax(i - S);
+    if (z < S - 1) relax(i + S);
+    if (y > 0) relax(i - S * S);
+    if (y < H - 1) relax(i + S * S);
+  }
+  return light;
+}
+
+/** 天空光/不透光判定（形状方块、玻璃、水、门、花草都算透光） */
+function lightOpaque(id: number): boolean {
   const d = BLOCKS[id];
   return !!d && d.solid && !d.seeThrough && !d.shape && !d.doorPanel;
 }
@@ -154,7 +214,7 @@ function onBoundary(b: Box, n: readonly number[]): boolean {
 }
 
 /** 画一个盒子（在格子内的任意小盒子），六个面按遮挡和贴图规则出 */
-function emitBox(g: GeoArrays, atlas: Atlas, world: World, wx: number, y: number, wz: number, b: Box, def: BlockDef, meta: number): void {
+function emitBox(g: GeoArrays, atlas: Atlas, world: World, wx: number, y: number, wz: number, b: Box, def: BlockDef, meta: number, light = 1): void {
   const frontIdx = def.oriented ? (meta + 2) % 4 : -9; // 正面朝放方块的人
   // 床头那格（meta≥4）换成枕头贴图
   const texSet = (def.shape === 'bed' && meta >= 4 && def.texHead) ? def.texHead : def.tex;
@@ -171,7 +231,7 @@ function emitBox(g: GeoArrays, atlas: Atlas, world: World, wx: number, y: number
       y + b[1] + vy * (b[4] - b[1]),
       wz + b[2] + vz * (b[5] - b[2]),
     ]);
-    pushQuad(g, verts, n, atlas.uv(tex), false, DEFAULT_AO, def.glow ? 1 : faceShade(n));
+    pushQuad(g, verts, n, atlas.uv(tex), false, DEFAULT_AO, def.glow ? 1 : faceShade(n), DEFAULT_EFFECT, def.glow ? 1 : light);
   }
 }
 
@@ -189,6 +249,16 @@ export function meshChunk(world: World, cx: number, cz: number, atlas: Atlas): C
   const glow = createGeoArrays();
   const baseX = cx * CHUNK.SIZE;
   const baseZ = cz * CHUNK.SIZE;
+  const sky = computeSkyLight(world, cx, cz);
+  const S = CHUNK.SIZE, H = CHUNK.HEIGHT;
+  const skyAt = (lx: number, y: number, lz: number): number => {
+    if (y < 0 || y >= H) return 0;
+    if (lx >= 0 && lx < S && lz >= 0 && lz < S) return sky[(y * S + lz) * S + lx] / SKY_MAX;
+    // 区块外：头顶（含本格）没有不透光方块就算有直射天光
+    const wx = baseX + lx, wz = baseZ + lz;
+    for (let yy = H - 1; yy >= y; yy--) if (lightOpaque(world.getBlock(wx, yy, wz))) return 0;
+    return 1;
+  };
 
   for (let y = 0; y < CHUNK.HEIGHT; y++) {
     for (let z = 0; z < CHUNK.SIZE; z++) {
@@ -203,25 +273,26 @@ export function meshChunk(world: World, cx: number, cz: number, atlas: Atlas): C
         // 花草：两张交叉薄片，不走盒子逻辑；底下是水就往水里沉一点（水稻像插在水里）
         if (def.shape === 'cross') {
           const dip = world.getBlock(wx, y - 1, wz) === WATER ? CROP_DIP : 0;
-          emitCross(solid, atlas, wx, y - dip, wz, id, def.tex.side);
+          emitCross(solid, atlas, wx, y - dip, wz, id, def.tex.side, false, undefined, skyAt(x, y, z));
           continue;
         }
 
         // 异形方块：按渲染盒画（星空床/星空地毯等发光异形走 glow 层）
         if (def.shape || def.doorPanel) {
           const shapeTarget = def.glow ? glow : solid;
-          for (const b of renderBoxes(id, meta)) emitBox(shapeTarget, atlas, world, wx, y, wz, b, def, meta);
-          if (def.shape === 'fence') emitFenceBars(shapeTarget, atlas, world, wx, y, wz, def, meta);
+          const shapeLight = def.glow ? 1 : skyAt(x, y, z);
+          for (const b of renderBoxes(id, meta)) emitBox(shapeTarget, atlas, world, wx, y, wz, b, def, meta, shapeLight);
+          if (def.shape === 'fence') emitFenceBars(shapeTarget, atlas, world, wx, y, wz, def, meta, shapeLight);
           // 喷泉水面画到半透明层，真·透明水，顶面打标参与波浪波光
-          if (def.shape === 'fountain') for (const b of FOUNTAIN_WATER) emitPlainBox(water, atlas, wx, y, wz, b, 'water', true);
+          if (def.shape === 'fountain') for (const b of FOUNTAIN_WATER) emitPlainBox(water, atlas, wx, y, wz, b, 'water', true, shapeLight);
           if (def.shape === 'bamboo') {
             // 竹节箍：比杆子粗一圈的小盒子，一节套一节才看得出竹节
-            emitPlainBox(shapeTarget, atlas, wx, y, wz, BAMBOO_NODE_RING, 'bamboo_node');
+            emitPlainBox(shapeTarget, atlas, wx, y, wz, BAMBOO_NODE_RING, 'bamboo_node', false, shapeLight);
             // 竹叶只长在梢头：最顶上一大丛，顶下一节一小丛，再往下就是光杆
             if (world.getBlock(wx, y + 1, wz) !== id) {
-              emitCross(solid, atlas, wx, y, wz, id, 'bamboo_leaves', true, BAMBOO_FX.LEAF_SPAN);
+              emitCross(solid, atlas, wx, y, wz, id, 'bamboo_leaves', true, BAMBOO_FX.LEAF_SPAN, shapeLight);
             } else if (world.getBlock(wx, y + 2, wz) !== id) {
-              emitCross(solid, atlas, wx, y, wz, id, 'bamboo_leaves_small', true, BAMBOO_FX.SMALL_LEAF_SPAN);
+              emitCross(solid, atlas, wx, y, wz, id, 'bamboo_leaves_small', true, BAMBOO_FX.SMALL_LEAF_SPAN, shapeLight);
             }
           }
           continue;
@@ -249,7 +320,8 @@ export function meshChunk(world: World, cx: number, cz: number, atlas: Atlas): C
           const ao = def.glow ? DEFAULT_AO : sampleFaceAO(world, wx, y, wz, face);
           const shade = def.glow ? 1 : faceShade(face.n);
           const effects = isLiquid(id) && face.n[1] === 1 && !isLiquid(nid) ? WATER_TOP_EFFECT : DEFAULT_EFFECT;
-          pushQuad(target, verts, face.n, uvRect, false, ao, shade, effects);
+          const light = def.glow ? 1 : skyAt(x + face.n[0], y + face.n[1], z + face.n[2]);
+          pushQuad(target, verts, face.n, uvRect, false, ao, shade, effects, light);
         }
       }
     }
@@ -268,6 +340,7 @@ function emitPlainBox(
   b: Box,
   tex: string,
   markTopWater = false,
+  light = 1,
 ): void {
   const uvRect = atlas.uv(tex);
   for (const face of FACES) {
@@ -277,7 +350,7 @@ function emitPlainBox(
       wz + b[2] + vz * (b[5] - b[2]),
     ]);
     const effects = markTopWater && face.n[1] === 1 ? WATER_TOP_EFFECT : DEFAULT_EFFECT;
-    pushQuad(g, verts, face.n, uvRect, false, DEFAULT_AO, 1, effects);
+    pushQuad(g, verts, face.n, uvRect, false, DEFAULT_AO, 1, effects, light);
   }
 }
 
@@ -291,7 +364,7 @@ function hashCoord(wx: number, wz: number, salt: number): number {
 /** 花草画成两张交叉的斜面薄片，带确定性随机角度/格内微移（野生植物带随机高度），底边钉死顶边随风摆。
  *  centered = 薄片钉在格子正中不偏移：竹叶要长在竹竿上，偏了就显得杆叶分家。
  *  span = 薄片半宽（缺省 WIND_FX.HALF_SPAN；竹叶给大一点，探出格子才像一丛）。 */
-function emitCross(g: GeoArrays, atlas: Atlas, wx: number, y: number, wz: number, id: number, tex: string, centered = false, span?: number): void {
+function emitCross(g: GeoArrays, atlas: Atlas, wx: number, y: number, wz: number, id: number, tex: string, centered = false, span?: number, light = 1): void {
   const uvRect = atlas.uv(tex);
   const theta = hashCoord(wx, wz, 1) * Math.PI;
   const jitter = centered ? 0 : WIND_FX.OFFSET_MAX;
@@ -316,14 +389,14 @@ function emitCross(g: GeoArrays, atlas: Atlas, wx: number, y: number, wz: number
       [cx - rx, y + h, cz - rz],
     ];
     const n = [-dz, 0, dx];
-    pushQuad(g, verts, n, uvRect, false, DEFAULT_AO, 1, CROSS_FRONT_EFFECT);
+    pushQuad(g, verts, n, uvRect, false, DEFAULT_AO, 1, CROSS_FRONT_EFFECT, light);
     // 背面：顶点倒过来画一遍，法线取反，贴图上下翻转，effect 数组同步反序保证底0顶1
-    pushQuad(g, [...verts].reverse(), [-n[0], n[1], -n[2]], uvRect, true, DEFAULT_AO, 1, CROSS_BACK_EFFECT);
+    pushQuad(g, [...verts].reverse(), [-n[0], n[1], -n[2]], uvRect, true, DEFAULT_AO, 1, CROSS_BACK_EFFECT, light);
   }
 }
 
 /** 栅栏往四周伸横杆：旁边是栅栏或实心方块就伸过去 */
-function emitFenceBars(g: GeoArrays, atlas: Atlas, world: World, wx: number, y: number, wz: number, def: BlockDef, meta: number): void {
+function emitFenceBars(g: GeoArrays, atlas: Atlas, world: World, wx: number, y: number, wz: number, def: BlockDef, meta: number, light = 1): void {
   // 朝 +x 方向的两根横杆（高一低）
   const base: Box[] = [
     [0.5, 0.62, 0.4375, 1, 0.82, 0.5625],
@@ -334,7 +407,7 @@ function emitFenceBars(g: GeoArrays, atlas: Atlas, world: World, wx: number, y: 
     const nid = world.getBlock(wx + d[0], y, wz + d[2]);
     const nd = BLOCKS[nid];
     if (!(nd?.shape === 'fence' || (nd?.solid && !nd?.item))) continue;
-    for (const b of base) emitBox(g, atlas, world, wx, y, wz, rotateBar(b, (m - 1 + 4) % 4), def, meta);
+    for (const b of base) emitBox(g, atlas, world, wx, y, wz, rotateBar(b, (m - 1 + 4) % 4), def, meta, light);
   }
 }
 

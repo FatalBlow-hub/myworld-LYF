@@ -13,6 +13,7 @@
 
 | 版本 | 日期 | 变更 | 迁移脚本 | 风险 | 关联里程碑 |
 | --- | --- | --- | --- | --- | --- |
+| 0006 | 2026-12-18 | 移除小战士系统：清掉所有玩家 `saves.data` / `saves.backup` 里的 `warriors`、`archers` 字段，以及旧僵尸开关字段 `zombieAttack`、`zombieSpawn`（不可逆，回滚脚本为空操作） | `migrations/0006_remove_warriors.up.sql` | 中（会改写所有玩家存档 JSON，不可恢复；只删字段不删账号/岛币/背包） | 去掉所有小战士（含玩家存档） |
 | 0005 | 2026-11-06 | 玩家偏好设置：新增 `user_settings`（一账号一行，settings 是不透明 JSON 大字段）——首个用途是自定义按键（keymap 只存与默认不同的动作）；以后加新偏好往 JSON 里加字段即可，不用再迁移 | `migrations/0005_settings.up.sql` | 低（只加一张表） | PC 端自定义按键 |
 | 0001 | 2026-10-18 | 幼儿防沉迷：新增 `playtime_daily`（当天累计在线秒数 + 家长加时）、`addict_config`（每账号每日上限/开关）；`users` 加 `is_admin`（管理员标记，名单由 `ADMIN_NAMES` 环境变量同步） | `migrations/0001_addict.up.sql` | 低（只加表加列，带默认值，不碰既有数据） | 幼儿防沉迷 + 家长控制台 |
 | 0003 | 2026-10-18 | 游戏状态权威化：新增 `game_state`（权威岛币 / 曾开创造 / 家长禁创造 / 强制僵尸）与 `coin_log`（岛币变化审计，含异常暴涨拦截记录） | `migrations/0003_gamestate.up.sql` | 低（新增两张表；岛币权威值首次同步以存档值为起点） | 家长控制台第二步 |

@@ -12,6 +12,9 @@ export interface Stack {
   count: number;
   /** 装备耐久（轮滑鞋剩余摔倒次数）；没这个值的普通物品不用写 */
   durability?: number;
+  /** 电脑编号：一台电脑一个，「植物大战僵尸」的存档按它各存各的（2026-12-13 用户定）。
+   *  没编号 = 没开过机的新电脑，第一次开机才领。物品换了一副新面孔（进包、掉地上、放回世界）都要把它带上 */
+  pc?: number;
 }
 export type Slots = (Stack | null)[];
 

@@ -21,6 +21,7 @@ const TABS: { key: 'all' | TutorialCat; label: string }[] = [
   { key: 'build', label: '建筑方块' },
   { key: 'small', label: '小物件' },
   { key: 'food', label: '食物' },
+  { key: 'method', label: '方法' },
   { key: 'misc', label: '其他' },
 ];
 

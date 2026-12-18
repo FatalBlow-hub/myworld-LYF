@@ -3,10 +3,9 @@
 import { SELL_PRICE, SHOP } from '../../config';
 import type { CharacterKind } from '../../entities/creatures/Character';
 import {
-  BANANA_FLIP, BLOCKS, BRICK, CHEST, COAL_CHUNK, COBBLE, DIRT, EGG_WARRIOR_ADVANCED, EGG_WARRIOR_EPIC,
-  EGG_WARRIOR_NORMAL, FRUIT_PLATTER, GLASS, GRASS_CAKE, JUICE_APPLE, JUICE_CARROT, JUICE_COCONUT,
-  JUICE_MELON, JUICE_ORANGE, JUICE_PEACH, LADDER, MUSHROOM_PLATTER, PLANKS, SAND, SANDSTONE, STONE,
-  TEA_DANDELION, TEA_RED, WARRIOR_EGG_IDS, WINE, WOOD, WOOD_SLAB, WOOL_WHITE,
+  BANANA_FLIP, BLOCKS, BRICK, CHEST, COAL_CHUNK, COBBLE, DIRT, FRUIT_PLATTER, GLASS, GRASS_CAKE,
+  JUICE_APPLE, JUICE_CARROT, JUICE_COCONUT, JUICE_MELON, JUICE_ORANGE, JUICE_PEACH, LADDER,
+  MUSHROOM_PLATTER, PLANKS, SAND, SANDSTONE, STONE, TEA_DANDELION, TEA_RED, WINE, WOOD, WOOD_SLAB, WOOL_WHITE,
 } from '../blocks/Block';
 
 /** 售卖机货架上的一格商品 */
@@ -54,19 +53,8 @@ export const CRAFT_FOOD_PRICE: Record<number, number> = {
   [MUSHROOM_PLATTER]: 8,
 };
 
-/** 特殊物品售卖机货架：小战士召唤蛋（买的时候按 80/19/1 抽品质）+ 两款皮肤（买一次永久解锁） */
+/** 特殊物品售卖机货架：皮肤（买一次永久解锁）——小战士召唤蛋已随小战士系统移除（2026-12-18） */
 export const SPECIAL_GOODS: ShopGood[] = [
-  {
-    id: EGG_WARRIOR_NORMAL,
-    price: SHOP.EGG_PRICE,
-    label: '小战士召唤蛋',
-    note: '普通 80% / 高级 19% / 绝世 1%',
-    pool: [
-      { id: EGG_WARRIOR_NORMAL, weight: SHOP.EGG_ROLL[0] },
-      { id: EGG_WARRIOR_ADVANCED, weight: SHOP.EGG_ROLL[1] },
-      { id: EGG_WARRIOR_EPIC, weight: SHOP.EGG_ROLL[2] },
-    ],
-  },
   { unlock: 'prismarine', price: SHOP.SKIN_PRISMARINE_PRICE, label: '海晶史蒂夫皮肤', note: '买一次永久有' },
   { unlock: 'ender', price: SHOP.SKIN_ENDER_PRICE, label: '末影史蒂夫皮肤', note: '买一次永久有' },
   { unlock: 'bloodmoon', price: SHOP.SKIN_BLOODMOON_PRICE, label: '血月史蒂夫皮肤', note: '买一次永久有' },
@@ -118,11 +106,10 @@ export function rollGood(g: ShopGood): number {
 
 /**
  * 这个东西收购箱收不收、一份（per 个）换多少岛币。
- * 价目表里没有的：三种召唤蛋固定收 EGG_SELL；饮料 = 买价 × DRINK_SELL_MULT；其他不收。
+ * 价目表里没有的：饮料 = 买价 × DRINK_SELL_MULT；自制吃食 = 名义价 × 半价；其他不收。
  */
 export function sellPriceOf(id: number): { coins: number; per: number } | null {
   if (id in SELL_PRICE) return SELL_PRICE[id];
-  if (WARRIOR_EGG_IDS.includes(id)) return { coins: SHOP.EGG_SELL, per: 1 };
   const drink = DRINK_GOODS.find((g) => g.id === id);
   if (drink) return { coins: Math.round(drink.price * SHOP.DRINK_SELL_MULT * 100) / 100, per: 1 };
   const craft = CRAFT_FOOD_PRICE[id];
@@ -142,6 +129,6 @@ export function fmtCoins(n: number): string {
 export function sellListText(): string {
   const parts = Object.entries(SELL_PRICE).map(([id, p]) =>
     `${BLOCKS[+id]?.cn ?? id}${p.per > 1 ? `${p.per}个` : ''}=${p.coins}`);
-  parts.push(`召唤蛋=${SHOP.EGG_SELL}`, '饮料=半价', '自制吃食=半价');
+  parts.push('饮料=半价', '自制吃食=半价');
   return parts.join('　');
 }

@@ -3,8 +3,11 @@
  *  坐标口径：植物画在格子中心 (x,y)；僵尸画在格底 (x,base) 头朝左（朝家走）。
  *  每个函数 = 一个角色；共用零件：茎秆/叶/眼睛/四肢。 */
 
-import { PLANTS, ZOMBIES, ALIEN_P, ALIEN_Z, WILD_Z, PlantKind } from './data';
+import { PLANTS, ZOMBIES, ALIEN_Z, WILD_Z, LADDER_KINDS, PlantKind } from './data';
+import { SPACE_SKIN } from './space-data';
 import { Plant, Zombie } from './engine';
+import { drawJadePlant, jadeZParts } from './jadeSprites';
+import { isBossKind } from './boss';
 
 /** 外星来客/狂野/西安模式开关（draw.ts 每帧同步 sim 标记） */
 export let ALIEN = false, WILD = false, XIAN = false;
@@ -14,7 +17,7 @@ export function setXian(v: boolean): void { XIAN = v; }
 /** 狂野植物借用原版立绘 + 橙色光环 */
 const WILD_DRAW: Partial<Record<PlantKind, PlantKind>> = {
   wsun: 'sunflower', wpea: 'pea', wnut: 'nut', wdbl: 'pea', wboom: 'nut', wheal: 'sunflower',
-  wapple: 'chomper', wjuice: 'venom', wthrow: 'catapult', wtorch: 'nut', wpear: 'nut', wshroom: 'mosspea', wspike: 'spike', wevo: 'mosspea',
+  wjuice: 'venom', wthrow: 'catapult', wtorch: 'nut', wpear: 'nut', wshroom: 'mosspea', wspike: 'spike', wevo: 'mosspea',
 };
 /** 伦敦植物借用原版立绘（射手/坚果/地刺同款换色） */
 const LONDON_DRAW: Partial<Record<PlantKind, PlantKind>> = {
@@ -53,14 +56,14 @@ export function drawPlant(c: C, p: Plant, x: number, y: number): void {
   // 伦敦借用立绘：向日葵/铁豆/电地刺/水豆套原版造型（只在伦敦世界出现）
   const lend = LONDON_DRAW[p.kind];
   if (lend && lend !== p.kind) { drawPlant(c, { ...p, kind: lend }, x, y); return; }
-  if (WILD && p.kind.startsWith('w')) { // 狂野皮：橙色光环 + 借用原版立绘
+  if (p.kind.startsWith('w')) { // 狂野植物：橙色光环 + 借用原版立绘（全世界通用后带去别的世界也这么画，不然只剩个色块）
     c.fillStyle = '#f8882a';
     c.globalAlpha = 0.35; c.beginPath(); c.ellipse(x, y + 12, 15, 5, 0, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
     const dk = WILD_DRAW[p.kind];
     if (dk && dk !== p.kind) { drawPlant(c, { ...p, kind: dk }, x, y); return; }
   }
-  if (ALIEN && ALIEN_P[p.kind]) { // 太空皮：脚下紫色光环
-    c.fillStyle = ALIEN_P[p.kind]!.color;
+  if (p.space && SPACE_SKIN[p.kind]) { // 太空版植物（外星来客的卡种出来的）：脚下紫色光环，带去别的世界也这么画
+    c.fillStyle = SPACE_SKIN[p.kind]!.color;
     c.globalAlpha = 0.35; c.beginPath(); c.ellipse(x, y + 12, 15, 5, 0, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
   }
   if ((p.blackhole ?? 0) > 0) { // 太空西瓜黑洞：黑漩涡
@@ -327,6 +330,24 @@ export function drawPlant(c: C, p: Plant, x: number, y: number): void {
       }
       break;
     }
+    case 'wapple': {                                             // 苹果守卫（狂野）：红苹果拳手，叶子拳头朝右出拳
+      R(c, x - 8, y - 8, 5, 8, '#6a2a1a'); R(c, x + 3, y - 8, 5, 8, '#6a2a1a'); // 果梗腿
+      R(c, x - 9, y - 2, 7, 2, '#4a1a0e'); R(c, x + 2, y - 2, 7, 2, '#4a1a0e'); // 脚
+      O(c, x - 5.5, y - 22, 9, '#d83a2a'); O(c, x + 5.5, y - 22, 9, '#d83a2a'); // 苹果左右两瓣（中间凹一口）
+      O(c, x, y - 18, 11, '#d83a2a');                            // 苹果下半
+      c.fillStyle = '#a8241a'; c.beginPath(); c.arc(x, y - 18, 11, Math.PI * 0.3, Math.PI * 0.7); c.fill(); // 底部阴影
+      O(c, x - 7, y - 26, 3.5, '#f87868');                       // 高光
+      R(c, x - 1.25, y - 35, 2.5, 7, '#6a4a22');                 // 果梗
+      c.fillStyle = '#4a9a34'; c.beginPath(); c.ellipse(x + 6.5, y - 34, 5.5, 2.5, -0.5, 0, Math.PI * 2); c.fill(); // 叶
+      c.strokeStyle = '#4a1a0e'; c.lineWidth = 2; c.beginPath(); // 生气眉
+      c.moveTo(x - 7, y - 25.5); c.lineTo(x - 2, y - 23); c.moveTo(x + 7, y - 25.5); c.lineTo(x + 2, y - 23); c.stroke(); c.lineWidth = 1;
+      R(c, x - 5, y - 22, 2.5, 3.5, '#2a1a12'); R(c, x + 2.5, y - 22, 2.5, 3.5, '#2a1a12'); // 眼
+      R(c, x - 4, y - 16, 8, 4, '#4a1a0e'); R(c, x - 3, y - 15.5, 6, 3, '#fff'); // 咬紧的牙
+      R(c, x - 15, y - 17, 6, 3.5, '#3a7a24'); O(c, x - 14, y - 16, 4.5, '#5ab040'); // 后手：拳套护身
+      const jab = (p.swing ?? 0) > 0 ? 6 : 0;                    // 出拳：拳头往右戳
+      R(c, x + 9, y - 17, 5 + jab, 4, '#3a7a24'); O(c, x + 14 + jab, y - 15, 5, '#5ab040'); // 前手：朝僵尸
+      break;
+    }
     // —— 伦敦世界 ——
     case 'tnut': {                                             // 铁质坚果：铁灰大椭球
       O(c, x, y - 13, 14, p.goldArmor ? '#f8d83a' : '#7a8a9a');
@@ -385,6 +406,10 @@ export function drawPlant(c: C, p: Plant, x: number, y: number): void {
       if (p.kind === 'shine') { c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y - 15, 13, 0, Math.PI * 2); c.stroke(); c.lineWidth = 1; }
       break;
     }
+    // —— 翡翠之城：立绘在 jadeSprites.ts（套壳/梯子这些通用叠层照旧画在函数末尾）——
+    case 'jexc': case 'jshooter': case 'jnut': case 'jlett': case 'jbox': case 'jwhirl':
+      drawJadePlant(c, p, x, y);
+      break;
     default: {
       O(c, x, y - 10, 12, PLANTS[p.kind].color);
       break;
@@ -400,19 +425,20 @@ export function drawPlant(c: C, p: Plant, x: number, y: number): void {
     c.strokeRect(x - 19, y - 35, 38, 38); c.lineWidth = 1;
     O(c, x - 19, y - 35, 3, '#8aaef8'); O(c, x + 19, y - 35, 3, '#8aaef8');
   }
-  // 南瓜壳：画成橙色大边框角（套在植物外面）
+  // 南瓜壳：画成橙色大边框角（套在植物外面）；翡翠方框走的是同一层壳，画成翡翠色
   if ((p.pumpkin ?? 0) > 0) {
-    c.strokeStyle = '#e88a2a'; c.lineWidth = 4;
+    const pc = p.jbox ? '#3ac88a' : '#e88a2a';
+    c.strokeStyle = pc; c.lineWidth = 4;
     c.strokeRect(x - 18, y - 34, 36, 36); c.lineWidth = 1;
-    c.fillStyle = '#e88a2a';
+    c.fillStyle = pc;
     for (const [cx, cy] of [[-18, -34], [18, -34], [-18, 2], [18, 2]]) { c.beginPath(); c.arc(x + cx, y + cy, 4, 0, Math.PI * 2); c.fill(); }
   }
-  // 架上的木梯：又大又显眼，斜靠在植物上
+  // 架上的梯子：又大又显眼，斜靠在植物上；木梯僵尸架的是木色，铁梯僵尸（伦敦）架的是铁灰色
   if (p.laddered) {
-    const lx = x + 2;
-    R(c, lx - 8, y - 40, 4, 42, '#a07830'); R(c, lx + 8, y - 40, 4, 42, '#a07830');
-    for (let i = 0; i < 5; i++) R(c, lx - 8, y - 36 + i * 9, 20, 3, '#c8a85a');
-    R(c, lx - 8, y - 40, 20, 3, '#8a6428');
+    const lx = x + 2, rail = p.ironLadder ? '#7f8c9e' : '#a07830';
+    R(c, lx - 8, y - 40, 4, 42, rail); R(c, lx + 8, y - 40, 4, 42, rail);
+    for (let i = 0; i < 5; i++) R(c, lx - 8, y - 36 + i * 9, 20, 3, p.ironLadder ? '#c4cdd8' : '#c8a85a');
+    R(c, lx - 8, y - 40, 20, 3, p.ironLadder ? '#5d6878' : '#8a6428');
   }
   if ((p.chew ?? 0) > 0) { c.fillStyle = '#fff'; c.font = '9px sans-serif'; c.textAlign = 'center'; c.fillText('嚼…', x, y - 36); }
   if (p.kind === 'wevo') { // 进化菇阶段点：白→黄→橙
@@ -423,9 +449,10 @@ export function drawPlant(c: C, p: Plant, x: number, y: number): void {
 
 /** 僵尸小人：方块头+身子+前伸双臂+两条腿；big=巨人大一号 */
 function zBody(c: C, x: number, base: number, z: Zombie): void {
-  const big = z.kind === 'white' || z.kind === 'red' || z.kind === 'diamond' || z.kind === 'mech' || z.kind === 'wmech' || z.kind === 'camel';
+  const big = z.kind === 'white' || z.kind === 'red' || z.kind === 'diamond' || z.kind === 'mech' || z.kind === 'wmech' || z.kind === 'camel' || z.kind === 'jwhite' || z.kind === 'jred';
   const s = big ? (z.kind === 'camel' ? 1.4 : 1.9) : 1;
-  const skin = z.charm ? '#e87ab8' : z.freezeT > 0 ? (z.gold ? '#f8d83a' : '#7ab8e8') : (WILD && WILD_Z[z.kind]?.color) || (ALIEN && ALIEN_Z[z.kind]?.color) || ZOMBIES[z.kind].color;
+  // 冻住时：冰冻=蓝、金冻=金、翡翠冰冻（翡翠之城）=绿
+  const skin = z.charm ? '#e87ab8' : z.freezeT > 0 ? (z.gold ? '#f8d83a' : z.emerald ? '#7ae8a8' : '#7ab8e8') : (WILD && WILD_Z[z.kind]?.color) || (ALIEN && ALIEN_Z[z.kind]?.color) || ZOMBIES[z.kind].color;
   const bob = Math.sin(z.x * 6) * 1.5;                // 走路颠簸
   const h = 14 * s, bw = 16 * s;
   // 腿
@@ -447,17 +474,20 @@ function zBody(c: C, x: number, base: number, z: Zombie): void {
   // 眼睛（一大一小更呆）
   R(c, x - 4.5 * s, hy + 2.5 * s, 3 * s, 3 * s, '#fff');
   R(c, x + 1 * s, hy + 3 * s, 2.5 * s, 2.5 * s, '#fff');
-  R(c, x - 3.8 * s, hy + 3.3 * s, 1.6 * s, 1.6 * s, z.charm ? '#3a8ae8' : z.kind === 'red' ? '#f00' : '#222');
-  R(c, x + 1.8 * s, hy + 3.8 * s, 1.4 * s, 1.4 * s, z.charm ? '#3a8ae8' : z.kind === 'red' ? '#f00' : '#222');
+  // 瞳孔：魅惑=蓝；红眼巨人=红，绿眼巨人（翡翠之城）=绿；其余黑
+  const pupil = z.charm ? '#3a8ae8' : z.kind === 'jred' ? '#2ae85a' : z.kind === 'red' ? '#f00' : '#222';
+  R(c, x - 3.8 * s, hy + 3.3 * s, 1.6 * s, 1.6 * s, pupil);
+  R(c, x + 1.8 * s, hy + 3.8 * s, 1.4 * s, 1.4 * s, pupil);
   // 嘴
   R(c, x - 2 * s, hy + 7 * s, 4 * s, 1 * s, '#222');
   // 装备
   const top = hy;
   if (z.kind === 'cone') TRI(c, x - 6 * s, top, x + 6 * s, top, x, top - 9 * s, '#e8823a');           // 路障
   if (z.kind === 'bucket') { R(c, x - 6 * s, top - 7 * s, 12 * s, 7 * s, '#9a9a9a'); R(c, x - 6 * s, top - 7 * s, 12 * s, 2 * s, '#7a7a7a'); } // 铁桶
-  if (z.kind === 'ladder' && !z.usedLadder) {         // 背着木梯
-    R(c, x + 7 * s, top - 4 * s, 2 * s, 26 * s, '#b89a5a'); R(c, x + 12 * s, top - 4 * s, 2 * s, 26 * s, '#b89a5a');
-    for (const dy of [0, 7, 14, 21]) R(c, x + 7 * s, top - 4 * s + dy * s, 7 * s, 1.5 * s, '#b89a5a');
+  if (LADDER_KINDS.includes(z.kind) && !z.usedLadder) { // 背着梯子：木梯僵尸是木色，铁梯僵尸（伦敦）是铁灰色
+    const lc = z.kind === 'ironladder' ? '#8f9bad' : '#b89a5a';
+    R(c, x + 7 * s, top - 4 * s, 2 * s, 26 * s, lc); R(c, x + 12 * s, top - 4 * s, 2 * s, 26 * s, lc);
+    for (const dy of [0, 7, 14, 21]) R(c, x + 7 * s, top - 4 * s + dy * s, 7 * s, 1.5 * s, lc);
   }
   if (z.kind === 'digger') R(c, x - 9 * s, top - 3 * s, 5 * s, 3 * s, '#8a6a3a');                       // 矿工镐把
   if (z.kind === 'sunzombie') {                          // 阳光僵尸：发白+头顶小太阳
@@ -477,7 +507,7 @@ function zBody(c: C, x: number, base: number, z: Zombie): void {
     c.strokeStyle = '#8a4a6a'; c.beginPath(); c.moveTo(x, top); c.lineTo(x, top - 14 * s); c.stroke();
     O(c, x, top - 20 * s, 7 * s, '#c85a8a'); O(c, x - 2 * s, top - 23 * s, 2 * s, '#e89ab8');
   }
-  if (z.kind === 'mech') {                             // 机甲：驾驶舱罩+天线+紫光
+  if (z.kind === 'mech') {                                  // 机甲：驾驶舱罩+天线+指示灯
     c.strokeStyle = '#888'; c.lineWidth = 2;
     c.beginPath(); c.arc(x, top, 8 * s, Math.PI, 0); c.stroke(); c.lineWidth = 1;
     R(c, x - 1 * s, top - 12 * s, 2 * s, 4 * s, '#888'); O(c, x, top - 13 * s, 2 * s, '#c84af8');
@@ -521,8 +551,10 @@ function zBody(c: C, x: number, base: number, z: Zombie): void {
     R(c, x - 5 * s, top - 5 * s, 10 * s, 5 * s, '#5a3a1a');
     R(c, x - 2 * s, top - 8 * s, 4 * s, 4 * s, '#7a4a2a');
   }
-  // 状态条：冰冻=冰壳、金冻=金壳、减速=蓝条、中毒=绿条、麻痹=电光
-  if (z.freezeT > 0) { c.strokeStyle = z.gold ? '#f8d83a' : '#9adcf8'; c.lineWidth = 2; c.strokeRect(x - bw / 2 - 1, base - 8 * s - h - 9 * s - 1, bw + 2, h + 10 * s + 2); c.lineWidth = 1; }
+  // 翡翠之城专属配件（法师帽/翡翠甲/矿车）：画在 jadeSprites.ts
+  if (z.kind === 'jpotion' || z.kind === 'jarmor' || z.kind === 'jcart') jadeZParts(c, x, base, z, { s, top, bw, h });
+  // 状态条：冰冻=冰壳、金冻=金壳、翡翠冰冻=翡翠绿壳、减速=蓝条、中毒=绿条、麻痹=电光
+  if (z.freezeT > 0) { c.strokeStyle = z.gold ? '#f8d83a' : z.emerald ? '#5ae8a0' : '#9adcf8'; c.lineWidth = 2; c.strokeRect(x - bw / 2 - 1, base - 8 * s - h - 9 * s - 1, bw + 2, h + 10 * s + 2); c.lineWidth = 1; }
   if (z.zapT != null && z.zapT > 0) { c.strokeStyle = '#8ae8ff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x - 6, base - 8 * s - h - 14); c.lineTo(x - 3, base - 8 * s - h - 8); c.lineTo(x - 5, base - 8 * s - h - 8); c.lineTo(x - 2, base - 8 * s - h - 2); c.stroke(); c.lineWidth = 1; }
   if (z.slowT > 0) R(c, x - 10, base - 8 * s - h - 9 * s - 6, 20, 3, '#9adcf8');
   if (z.poisonT > 0) R(c, x - 10, base - 8 * s - h - 9 * s - 10, 20, 3, '#3a9a2a');
@@ -530,6 +562,17 @@ function zBody(c: C, x: number, base: number, z: Zombie): void {
   const full = ZOMBIES[z.kind].hp;
   R(c, x - 12, base - 8 * s - h - 9 * s - 4, 24, 2, '#000');
   R(c, x - 12, base - 8 * s - h - 9 * s - 4, 24 * Math.max(0, z.hp / full), 2, '#5ec84a');
+  bossHpNum(c, z, x - 14, base - 8 * s - h - 9 * s - 1); // BOSS：血条左边写血量数字
+}
+
+/** BOSS 血条左边写出血量数字（右对齐）：BOSS 血动辄上千，血条才 24～60 像素宽，掉几十血肉眼看不出条变了
+ *  （2026-12-13 用户报「飞碟好像受不到伤害」——它在掉血，只是条看不出来）。不是 BOSS 就不画 */
+function bossHpNum(c: C, z: Zombie, x: number, y: number): void {
+  if (!isBossKind(z.kind)) return;
+  const n = String(Math.max(0, Math.ceil(z.hp)));
+  c.font = 'bold 9px sans-serif'; c.textAlign = 'right';
+  c.lineWidth = 2; c.strokeStyle = '#000'; c.strokeText(n, x, y);
+  c.fillStyle = '#fff'; c.fillText(n, x, y); c.lineWidth = 1;
 }
 
 /** 伦敦火车：纵向穿过轨道列的一列火车（dir=1 向下 / -1 向上），车头在前 */
@@ -554,6 +597,30 @@ export function drawTrain(c: C, y: number, x: number, dir: 1 | -1, rowH: number)
 }
 
 export function drawZombie(c: C, z: Zombie, x: number, base: number): void {
+  if (z.kind === 'jship') {                       // 翡翠之船（翡翠之城 BOSS）：墨绿船身 + 两面浅色硬帆 + 桅顶翡翠旗，船头朝左，贴着草坪右边轻轻颠
+    const sx = x - 30, wy = base - 10 + Math.sin(performance.now() / 600) * 1.5; // sx = 船身中心（往左挪一点，船尾才不会被屏幕右边切掉），wy = 吃水线
+    c.fillStyle = 'rgba(90,232,160,.18)';         // 船底一圈翡翠色的光（它是悬在草坪上的）
+    c.beginPath(); c.ellipse(sx, base - 4, 56, 6, 0, 0, Math.PI * 2); c.fill();
+    R(c, sx - 34, wy - 8, 76, 8, '#1f3a2e');      // 船底
+    R(c, sx - 44, wy - 22, 92, 15, '#2c5543');    // 船身
+    R(c, sx - 46, wy - 24, 96, 3, '#4a8a6a');     // 甲板沿
+    R(c, sx - 54, wy - 36, 10, 15, '#2c5543');    // 船头翘起
+    O(c, sx - 49, wy - 31, 2.5, '#5ae8a0');       // 船头的翡翠眼
+    R(c, sx + 42, wy - 32, 12, 9, '#2c5543');     // 船尾楼
+    R(c, sx + 40, wy - 34, 16, 3, '#4a8a6a');
+    for (let i = -2; i <= 2; i++) O(c, sx + i * 16, wy - 14, 2.6, '#5ae8a0'); // 船身一排翡翠窗灯
+    R(c, sx - 1, wy - 86, 3, 64, '#5a4632');      // 桅杆
+    R(c, sx - 26, wy - 72, 50, 32, '#d9f4e1');    // 主帆
+    for (let k = 1; k < 4; k++) R(c, sx - 26, wy - 72 + k * 8, 50, 1.5, '#8fcfa4'); // 硬帆的横撑
+    R(c, sx - 5, wy - 60, 10, 9, '#2ab878');      // 帆心一块翡翠
+    R(c, sx - 17, wy - 86, 34, 12, '#eafbf0');    // 顶帆
+    TRI(c, sx + 2, wy - 96, sx + 2, wy - 88, sx + 18, wy - 92, '#3ae89a'); // 桅顶的旗
+    const full = ZOMBIES.jship.hp;
+    R(c, sx - 30, wy - 106, 60, 3, '#000');
+    R(c, sx - 30, wy - 106, 60 * Math.max(0, z.hp / full), 3, '#5ec84a');
+    bossHpNum(c, z, sx - 33, wy - 103); // 血条左边写血量数字
+    return;
+  }
   if (z.kind === 'ufo') {                       // 外星飞碟：3格宽碟身 + 中间顶的屏障舱
     const w = 3 * 26;
     O(c, x, base - 44, 14, '#8ab8ff');          // 顶部屏障舱
@@ -566,6 +633,7 @@ export function drawZombie(c: C, z: Zombie, x: number, base: number): void {
     const full = ZOMBIES.ufo.hp;
     R(c, x - 30, base - 60, 60, 3, '#000');
     R(c, x - 30, base - 60, 60 * Math.max(0, z.hp / full), 3, '#5ec84a');
+    bossHpNum(c, z, x - 33, base - 57); // 血条左边写血量数字
     return;
   }
   if (z.state === 'dig') {                             // 矿工在地下：只露个安全帽尖

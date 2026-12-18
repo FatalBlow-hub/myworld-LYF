@@ -74,10 +74,10 @@ export class Zombie {
   noLoot = false;
   /** 寿终正寝（自己烂掉）：dead 了但不清掉落——毒死/打死才掉东西 */
   silent = false;
-  /** 最后一下是小战士砍死的：战利品不落地，直接进主人背包（Mobs 判断用） */
-  killedByWarrior = false;
-  /** 挑战房里刷出来的怪：只认玩家，不理小战士（小战士也不打它） */
+  /** 挑战房/竞技场里刷出来的怪：白天不化（不受黑夜限制） */
   inChallenge = false;
+  /** 洞穴里刷出来的怪：洞里没有日光，血尸/星空尸白天也不化 */
+  inCave = false;
   /** 幻药瓶减速倒计时：>0 时速度减半 */
   slowT = 0;
   frozenT = 0;
@@ -85,10 +85,6 @@ export class Zombie {
   trapT = 0;
   /** 被牵引绳索拴住了：不挠人，离主人超过 3 格就跟着走（2026-11-01 设定） */
   leashed = false;
-  /** 小战士排攻击优先级用：最近挠过主人，还剩几秒算「正在打主人」 */
-  hurtOwnerT = 0;
-  /** 小战士排攻击优先级用：主人最近打过它，还剩几秒算「主人正在打的怪」 */
-  hurtByPlayerT = 0;
   /** 中的毒：每 every 秒扣 dmg 血，还剩 left 秒 */
   private poisons = new TimedEffects();
   /** 幽灵鬼的漂浮相位：每只错开一点，飘起来不会齐刷刷 */
@@ -131,8 +127,6 @@ export class Zombie {
     this.slowT = Math.max(0, this.slowT - dt);
     this.frozenT = Math.max(0, this.frozenT - dt);
     this.trapT = Math.max(0, this.trapT - dt);
-    this.hurtOwnerT = Math.max(0, this.hurtOwnerT - dt);
-    this.hurtByPlayerT = Math.max(0, this.hurtByPlayerT - dt);
     // 毒发：每种的毒自己数秒，毒死了正常掉东西
     this.poisons.update(dt, (amount) => {
       this.hp = Math.max(0, this.hp - amount);

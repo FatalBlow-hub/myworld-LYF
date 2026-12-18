@@ -5,36 +5,41 @@
  *  定稿节奏（2026-11-04）：开局 60 秒第一波；普通波隔 40 秒、最后一波前隔 60 秒；
  *  每波来前 1 秒抽一张助力卡，点卡再点任意草坪格激活，一次性。
  *  2026-12-04 拆分：植物/僵尸/弹道/BOSS 逻辑分别在 plants/zombies/combat/boss.ts，
- *  通用解锁植物在 extra.ts，伦敦世界（水潭+火车）在 london.ts。 */
+ *  通用解锁植物在 extra.ts，伦敦世界（水潭+火车）在 london.ts，翡翠之城（翡翠之石/深绿地块/矿车轨道）在 jade.ts。 */
 
 import {
   COLS, ROWS, PLANTS, ZOMBIES, CARD_KINDS, PlantKind, ZKind, CardKind, LevelDef,
-  START_SUN, SKY_SUN_EVERY, SKY_SUN_LIVE, SUN_VALUE,
+  START_SUN, BOSS_START_SUN, SKY_SUN_EVERY, SKY_SUN_LIVE, SUN_VALUE,
   FIRST_WAVE, WAVE_GAP, FINAL_GAP, CARD_BEFORE_WAVE, FREEZE_T,
-  MECH_ARRIVE, VENOM_PLANTS, LETTUCE_PLANTS, LONDON_WATER, TRAIN_EVERY, LONDON_REMAP,
-  LETTUCE_FREEZE, GOLD_FREEZE, SHINE_FREEZE, GOLD_DMG, XIAN_REMAP, BALL_FROST_DMG,
-  UFO_DMG_CAP, WILD_TILE_PLANTS, ALIEN_HP_BONUS, VEHICLES,
-  unlockedCards, alienCards, wildCards, londonCards, xianCards,
+  MECH_ARRIVE, VENOM_PLANTS, LONDON_WATER, TRAIN_EVERY, LONDON_REMAP,
+  SHINE_FREEZE, XIAN_REMAP, BALL_FROST_DMG,
+  UFO_DMG_CAP, WILD_TILE_PLANTS, ALIEN_HP_BONUS, VEHICLES, SUNEARD_AURA, BANANA_FLASH_T,
+  unlockedCards, alienCards, wildCards, londonCards, xianCards, jadeCards,
 } from './data';
+import { JADE_START, JADE_START_SUN, JADE_BOSS_START, JADE_BOSS_START_SUN, JADE_TILES, JADE_REMAP, JADE_CARDS, JADE_CARDS_BOSS, JADE_KINDS } from './jade-data';
+import { SPACE_BASE, SPACE_HOLE_T, SPACE_HOLE_EVERY } from './space-data';
 import { applyCard, useBeanOn } from './cards';
 import { tickPlants } from './plants';
 import { tickZombies, tickZShots } from './zombies';
 import { tickProjs, tickBalls } from './combat';
 import { maybeSpawnBoss, isBossKind } from './boss';
 import { tickTrains } from './london';
+import { tickJade } from './jade';
 
-export interface Plant { kind: PlantKind; row: number; col: number; hp: number; t: number; blackhole?: number; holeT?: number; pokes?: number; armed?: boolean; chew?: number; pumpkin?: number; moss?: number; soul?: number; laddered?: boolean; done?: boolean; drops?: number; boostT?: number; turbo?: number; prod?: number; spray?: number; age?: number; stage?: number; swing?: number; rest?: number; goldArmor?: boolean }
-export interface Zombie { kind: ZKind; row: number; x: number; hp: number; slowT: number; poisonT: number; freezeT: number; eatT: number; state: string; charm?: boolean; usedLadder?: boolean; soulSlowT?: number; summonT?: number; ballT?: number; rowT?: number; shootT?: number; zapT?: number; gold?: boolean; dead?: boolean; bean?: boolean; pullX?: number; pullRow?: number; dmgAcc?: number; dmgT?: number; walked?: number; flashT?: number }
-export interface Proj { kind: 'pea' | 'ice' | 'venom' | 'knife' | 'arrow' | 'bomb' | 'moss' | 'minibomb' | 'fire' | 'pear' | 'aqua' | 'epea' | 'roller'; row: number; x: number; vx: number; tx: number; dmg: number; hits?: Set<Zombie>; space?: boolean; wait?: number; pierce?: boolean; ice?: boolean; ballHits?: Set<CorruptBall> } // ballHits：穿透弹已经打过的腐败球（同一个球只挨一下）
+export interface Plant { kind: PlantKind; row: number; col: number; hp: number; t: number; blackhole?: number; holeT?: number; pokes?: number; armed?: boolean; chew?: number; pumpkin?: number; moss?: number; soul?: number; laddered?: boolean; ironLadder?: boolean; done?: boolean; drops?: number; boostT?: number; turbo?: number; prod?: number; spray?: number; age?: number; stage?: number; swing?: number; rest?: number; goldArmor?: boolean; freezeT?: number; jbox?: boolean; space?: boolean } // space = 太空版植物（外星来客的卡种出来的）：种类照原版结算，多一层太空效果
+export interface Zombie { kind: ZKind; row: number; x: number; hp: number; slowT: number; poisonT: number; freezeT: number; eatT: number; state: string; charm?: boolean; usedLadder?: boolean; soulSlowT?: number; summonT?: number; ballT?: number; rowT?: number; shootT?: number; zapT?: number; gold?: boolean; dead?: boolean; bean?: boolean; pullX?: number; pullRow?: number; dmgAcc?: number; dmgT?: number; walked?: number; flashT?: number; emerald?: boolean; castT?: number }
+export interface Proj { kind: 'pea' | 'ice' | 'venom' | 'knife' | 'arrow' | 'bomb' | 'moss' | 'minibomb' | 'fire' | 'pear' | 'aqua' | 'epea' | 'roller' | 'jade'; row: number; x: number; vx: number; tx: number; dmg: number; hits?: Set<Zombie>; space?: boolean; wait?: number; pierce?: boolean; ice?: boolean; ballHits?: Set<CorruptBall> } // ballHits：穿透弹已经打过的腐败球（同一个球只挨一下）
 export interface SunToken { x: number; y: number; ty: number; live: number; value: number } // x/y 是格子单位的自由坐标（不一定在格心）
 export interface CorruptBall { row: number; x: number; hp: number }
 export interface Train { y: number; dir: 1 | -1 } // 伦敦火车：沿第5列纵向穿行
 export interface ZShot { row: number; x: number; vx: number; dmg: number } // 僵尸的子弹（手枪僵尸/老爷车）：从右往左飞，dmg<0 = 报废
+export interface Whirl { row: number; x: number; rot: number; gone?: boolean } // 翡翠之城：旋风萝卜放出的旋风，沿本行往右飘
+export interface Potion { row: number; x0: number; col: number; t: number } // 翡翠之城：药水法师的药水瓶，从 x0 转着圈飞到本行第 col 格（t：0 起飞 → 1 落地）
 
 export type SimResult = 'play' | 'win' | 'lose';
 
-/** 冰冻卡免疫：车（自行车/骆驼/老爷车）和各路BOSS 不被冻住 */
-const FREEZE_IMMUNE: ZKind[] = [...VEHICLES, 'mech', 'wmech', 'ufo'];
+/** 冰冻卡免疫：车（自行车/骆驼/老爷车/矿车）和各路BOSS 不被冻住 */
+const FREEZE_IMMUNE: ZKind[] = [...VEHICLES, 'mech', 'wmech', 'ufo', 'jship'];
 
 export class PvzSim {
   sun = START_SUN;
@@ -59,7 +64,13 @@ export class PvzSim {
   get wild(): boolean { return !!this.level.wild; }   // 狂野世界模式
   get london(): boolean { return !!this.level.london; } // 伦敦世界：水潭+火车
   get xian(): boolean { return !!this.level.xian; }   // 西安世界：兵马俑
+  get jade(): boolean { return !!this.level.jade; }   // 翡翠之城：翡翠之石 + 深绿专属地块 + 矿车轨道
+  gems = JADE_START;            // 翡翠之石（翡翠之城专属货币；普通关开局 50、BOSS 关 900，别的世界用不到）
+  railTiles = new Map<string, Zombie>(); // 矿车僵尸铺下的轨道 "r,c" → 哪只矿车铺的（铺过轨道的格子不能种植物）
+  whirls: Whirl[] = [];         // 旋风萝卜放出的旋风
+  potions: Potion[] = [];       // 药水法师扔出、还在空中飞的药水瓶
   wildOrange = false; // 狂野菇解锁关起：第5列橙色地板
+  private hasVenomCol = false; // 本关自带毒液列（原版19关起/外星第5关起的第5列）：有它毒系才只能种这一列
   private delayed: { kind: ZKind; t: number }[] = []; // 波次里的迟到僵尸（如红眼巨人晚10秒）
   private beanKind: ZKind | null = null; // 本波掉豆的"最强僵尸"种类
   private beanGiven = false;             // 本波标记掉豆的僵尸生成了没
@@ -69,6 +80,7 @@ export class PvzSim {
   sunRateT = 0;                // 产阳光 ×2 剩余秒
   atkRateT = 0;                // 攻击 ×2 剩余秒
   freeNext = false;            // 下一株免费
+  rowFlash: number[] = [0, 0, 0, 0, 0]; // 香蕉炮开火特效：每一行地板还剩几秒是黄的（0 = 原色）
   result: SimResult = 'play';
   kills = 0;
   log: string[] = [];          // 最近的战斗播报（面板上方滚动条）
@@ -78,11 +90,19 @@ export class PvzSim {
       : level.wild ? wildCards(doneLevels)
       : level.london ? londonCards(doneLevels)
       : level.xian ? xianCards(doneLevels)
+      : level.jade ? jadeCards(doneLevels)
       : unlockedCards(doneLevels));
     for (const k of this.cards) this.cardCd[k] = 0;
+    this.hasVenomCol = venomCol >= 0;
     if (venomCol >= 0) for (let r = 0; r < ROWS; r++) this.venomTiles.add(`${r},${venomCol}`);
     if (level.london) for (const [r, c] of LONDON_WATER) this.waterTiles.add(`${r},${c}`);
     if (level.boss) this.waveWait = FIRST_WAVE + MECH_ARRIVE; // BOSS 60 秒登场，登场后再等 60 秒
+    if (level.firstDelay) this.waveWait += level.firstDelay; // 关卡自己要求第一波再晚一点（翡翠之城：等玩家先把翡翠之石经济铺起来）
+    if (level.boss) this.sun = BOSS_START_SUN;                // BOSS 关开局阳光 500（普通关 65）
+    if (level.jade) { // 翡翠之城开局（2026-12-13 用户定）：普通关 25 阳光 + 50 翡翠之石；第 5 关 BOSS 关 50 阳光 + 900 翡翠之石（上面那句 BOSS 500 阳光被这里盖掉）
+      this.sun = level.boss ? JADE_BOSS_START_SUN : JADE_START_SUN;
+      this.gems = level.boss ? JADE_BOSS_START : JADE_START;
+    }
   }
 
   plantAt(row: number, col: number): Plant | undefined {
@@ -92,14 +112,24 @@ export class PvzSim {
   /** 点卡片再点格子。返回失败原因（null=种下了） */
   plant(kind: PlantKind, row: number, col: number): string | null {
     const d = PLANTS[kind];
-    if (!this.freeNext && this.sun < d.cost) return '阳光不够';
+    const gems = d.cur === 'gems'; // 用翡翠之石买的植物（翡翠之城专属）
+    if (!this.freeNext && (gems ? this.gems : this.sun) < d.cost) return gems ? '翡翠之石不够' : '阳光不够';
     if (this.cardCd[kind] > 0) return '还在冷却';
+    const card = kind;                 // 卡：太空卡有自己的名字和冷却，下面按「种出来是什么植物」算
+    kind = SPACE_BASE[kind] ?? kind;   // 太空卡（外星来客的植物，全世界能带）→ 按原版植物结算，挂上太空标记 p.space
+    let space = kind !== card;
     const cur = this.plantAt(row, col);
-    const isShell = kind === 'pumpkin' || kind === 'mossbox' || kind === 'soulbox';
-    // 特种地板限制：外星=太空藓要紫地板；狂野=菇/地刺/进化菇要橙地板（第5列）；原版=毒系要毒液地块
-    const needTile = this.alien ? kind === 'mosspea' : this.wild ? WILD_TILE_PLANTS.includes(kind) : VENOM_PLANTS.includes(kind);
-    const onTile = this.wild ? this.wildOrange && col === 4 : this.venomTiles.has(`${row},${col}`);
-    if (needTile && !onTile) return this.alien ? '要种在紫色太空地板上' : this.wild ? '要种在橙色地板上' : '要种在毒液地块上';
+    const isShell = kind === 'pumpkin' || kind === 'mossbox' || kind === 'soulbox' || kind === 'jbox';
+    // 翡翠之城（2026-12-13 用户定）：最左两列是深绿专属地块，只有翡翠能源开挖器能种（套壳也不行），开挖器也只能种在那儿；
+    // 矿车僵尸铺过轨道的格子不能种植物
+    const jadeTile = this.jade && col < JADE_TILES;
+    if (jadeTile && kind !== 'jexc') return '深绿地块只能种翡翠能源开挖器';
+    if (kind === 'jexc' && !jadeTile) return '翡翠能源开挖器只能种在最左两列的深绿地块上';
+    if (this.railTiles.has(`${row},${col}`)) return '这格铺了轨道，种不了植物';
+    // 特种地板限制：毒系（外星叫紫色太空地板）只能种毒液列；狂野菇/猛猖地刺/进化菇只能种橙色地板（第5列）。
+    // 2026-12-06 植物全世界通用：本关没有这种地板（别的世界，或还没出这一列的关）就不限制，哪里都能种
+    if (this.hasVenomCol && VENOM_PLANTS.includes(kind) && !this.venomTiles.has(`${row},${col}`)) return this.alien ? '要种在紫色太空地板上' : '要种在毒液地块上';
+    if (this.wildOrange && WILD_TILE_PLANTS.includes(kind) && col !== 4) return '要种在橙色地板上';
     // 伦敦水潭：只有吸水海绵能下水，其他植物都不行
     const onWater = this.london && this.waterTiles.has(`${row},${col}`);
     if (onWater && kind !== 'sponge') return '水潭里种不了，先用吸水海绵填平';
@@ -107,17 +137,21 @@ export class PvzSim {
     if (isShell) {
       if (!cur || isShell && cur.kind === kind || cur.pumpkin != null || cur.moss != null || cur.soul != null) return '要套在别的植物上';
     } else if (cur) return '这格有植物了';
-    if (this.freeNext) this.freeNext = false; else this.sun -= d.cost;
-    this.cardCd[kind] = d.cd;
-    if (kind === 'melon') {
-      // 变身西瓜：随机变成本局已解锁的植物（变身西瓜自己除外）
-      const pool = this.cards.filter((k) => k !== 'melon');
-      kind = pool[Math.floor(Math.random() * pool.length)] ?? 'pea';
-      this.pushLog(`变身西瓜变成了${PLANTS[kind].cn}！`);
+    if (this.freeNext) this.freeNext = false; else if (gems) this.gems -= d.cost; else this.sun -= d.cost;
+    this.cardCd[card] = d.cd;
+    if (kind === 'melon' && !space) {
+      // 变身西瓜：随机变成本局已解锁的植物（变身西瓜自己除外）；变到太空卡也一样按原版植物结算、带太空效果。
+      // 翡翠植物不参与（它们有自己的种植规则：开挖器只能种深绿地块、翡翠方框只能套在植物上）
+      const pool = this.cards.filter((k) => k !== 'melon' && !JADE_KINDS.has(k));
+      const to = pool[Math.floor(Math.random() * pool.length)] ?? 'pea';
+      kind = SPACE_BASE[to] ?? to;
+      space = kind !== to;
+      this.pushLog(`变身西瓜变成了${PLANTS[to].cn}！`);
     }
     if (kind === 'pumpkin' && cur) { cur.pumpkin = PLANTS.pumpkin.hp; return null; }
     if (kind === 'mossbox' && cur) { cur.moss = PLANTS.mossbox.hp; return null; }
     if (kind === 'soulbox' && cur) { cur.soul = PLANTS.soulbox.hp; return null; }
+    if (kind === 'jbox' && cur) { cur.pumpkin = PLANTS.jbox.hp; cur.jbox = true; return null; } // 翡翠方框：走南瓜壳那一层（啃咬结算共用），只是画成翡翠色
     if (kind === 'sponge' && onWater) {
       // 吸水海绵：填平水潭，用完即消失（不占格子）
       this.waterTiles.delete(`${row},${col}`);
@@ -133,21 +167,20 @@ export class PvzSim {
       this.pushLog('冰霜菇炸开寒气，全场冻结！');
       return null;
     }
-    if (LETTUCE_PLANTS.includes(kind)) {
-      // 西安生菜：种下立刻冻僵尸，自己消耗掉
-      if (kind === 'shine') {
-        for (const z of this.zombies) if (!z.dead && z.state !== 'gone') { z.freezeT = SHINE_FREEZE; z.gold = true; }
-        this.pushLog('闪耀菇闪了一下，全场僵尸金冻了！');
-      } else if (kind === 'goldlett') {
-        for (const z of this.zombies) if (!z.dead && z.row === row && z.state !== 'gone') { z.freezeT = GOLD_FREEZE; z.gold = true; this.hurt(z, GOLD_DMG); }
-        this.pushLog('金冻生菜冻住了这一行僵尸！');
-      } else {
-        for (const z of this.zombies) if (!z.dead && z.row === row && z.state !== 'gone') z.freezeT = LETTUCE_FREEZE;
-        this.pushLog('冰冻生菜冻住了这一行僵尸！');
-      }
+    if (kind === 'shine') {
+      // 闪耀菇：种下立刻全场金冻，自己消耗掉。两种生菜 2026-12-06 起改成种在地上等僵尸碰（用户定），
+      // 走下面的普通种植流程，「谁碰到谁被冻」的结算在 zombies.ts 的啃咬分支
+      for (const z of this.zombies) if (!z.dead && z.state !== 'gone') { z.freezeT = SHINE_FREEZE; z.gold = true; }
+      this.pushLog('闪耀菇闪了一下，全场僵尸金冻了！');
       return null;
     }
-    this.plants.push({ kind, row, col, hp: PLANTS[kind].hp, t: 0, chew: 0 });
+    if (kind === 'melon' && space) {
+      // 太空西瓜：种下去原地变成黑洞——转 6.5 秒，每 0.5 秒吸周围僵尸 1 血，转完消失（结算在 plants.ts；不挡路，见 zombies.ts）
+      this.pushLog('太空西瓜变成了黑洞！');
+      this.plants.push({ kind, space, row, col, hp: PLANTS.melon.hp, t: 0, chew: 0, blackhole: SPACE_HOLE_T, holeT: SPACE_HOLE_EVERY });
+      return null;
+    }
+    this.plants.push({ kind, space, row, col, hp: PLANTS[kind].hp, t: 0, chew: 0 });
     return null;
   }
 
@@ -169,6 +202,18 @@ export class PvzSim {
     for (const z of this.zombies) if (!z.dead && !FREEZE_IMMUNE.includes(z.kind)) z.freezeT = FREEZE_T;
   }
 
+  /** 翡翠冰冻（翡翠之城）：绿色翡翠冰块把僵尸冻住 sec 秒；免疫规则和冰冻卡一样——车（含矿车）和 BOSS 冻不住 */
+  emeraldFreeze(z: Zombie, sec: number): void {
+    if (z.dead || FREEZE_IMMUNE.includes(z.kind)) return;
+    z.freezeT = sec; z.gold = false; z.emerald = true;
+  }
+
+  /** 矿车僵尸脚下这格是不是它自己铺的轨道（是 → 2 倍速，见 zombies.ts；轨道怎么铺在 jade.ts） */
+  onOwnRail(z: Zombie): boolean {
+    const col = Math.floor(z.x);
+    return col >= 0 && col < COLS && this.railTiles.get(`${z.row},${col}`) === z;
+  }
+
   /** 气球破了：腐败者落地变普通僵尸 */
   popBalloon(z: Zombie): void {
     z.kind = 'basic'; z.hp = ZOMBIES.basic.hp;
@@ -177,10 +222,15 @@ export class PvzSim {
 
   pushLog(t: string): void { this.log.push(t); if (this.log.length > 3) this.log.shift(); }
 
+  /** 香蕉炮开火：让第 row 行的地板闪一下黄色（计时在 update 里每帧扣，画法在 draw.ts） */
+  flashRow(row: number): void { this.rowFlash[row] = BANANA_FLASH_T; }
+
   spawnZombie(kind: ZKind, row?: number): Zombie {
     // 换皮：西安 路障→兵马俑、自行车→骆驼；伦敦 路障→手枪僵尸、自行车→老爷车手枪僵尸（2026-12-05）；
+    // 翡翠之城 普通→淡绿普通、路障→药水法师、铁桶→翡翠之甲、白眼/红眼→巨人/绿眼巨人、自行车→矿车（2026-12-13）；
     // 外星/狂野/伦敦/西安的气球一律→普通僵尸（2026-12-04 全局改动）
-    if (this.level.xian && XIAN_REMAP[kind]) kind = XIAN_REMAP[kind]!;
+    if (this.level.jade && JADE_REMAP[kind]) kind = JADE_REMAP[kind]!;
+    else if (this.level.xian && XIAN_REMAP[kind]) kind = XIAN_REMAP[kind]!;
     else if (this.level.london && LONDON_REMAP[kind]) kind = LONDON_REMAP[kind]!;
     else if (kind === 'balloon' && (this.alien || this.wild || this.london || this.xian)) kind = 'basic';
     const z: Zombie = {
@@ -224,6 +274,13 @@ export class PvzSim {
     this.suns.push({ x, y, ty: y, live: SKY_SUN_LIVE, value });
   }
 
+  /** 光穗草光环：自己 3×3 里有光穗草 → 阳光植物产速×1.25。
+   *  原版/伦敦/狂野的向日葵和阳光小花都吃（2026-12-06 植物全世界通用后它们会同场） */
+  sunEarMul(p: Plant): number {
+    return (p.kind === 'sunflower' || p.kind === 'sunbud' || p.kind === 'lsun' || p.kind === 'wsun')
+      && this.plants.some((q) => q.kind === 'sunear' && q !== p && Math.abs(q.row - p.row) <= 1 && Math.abs(q.col - p.col) <= 1) ? SUNEARD_AURA : 1;
+  }
+
   update(dt: number): void {
     if (this.result !== 'play') return;
     this.elapsed += dt;
@@ -232,13 +289,16 @@ export class PvzSim {
       this.waveWait -= dt;
       if (!this.drewCard && this.waveWait <= CARD_BEFORE_WAVE) {
         this.drewCard = true;
-        this.pendingCards.push(CARD_KINDS[Math.floor(Math.random() * CARD_KINDS.length)]);
+        // 翡翠之城只抽它自己的三张助力卡（BOSS 关没有「今日翡翠闪耀日」）；别的世界照旧全卡池
+        const pool = this.jade ? (this.level.boss ? JADE_CARDS_BOSS : JADE_CARDS) : CARD_KINDS;
+        this.pendingCards.push(pool[Math.floor(Math.random() * pool.length)]);
       }
       if (this.waveWait <= 0) this.spawnWave();
     }
     for (const k in this.cardCd) if (this.cardCd[k] > 0) this.cardCd[k] -= dt;
     if (this.sunRateT > 0) this.sunRateT -= dt;
     if (this.atkRateT > 0) this.atkRateT -= dt;
+    for (let r = 0; r < ROWS; r++) if (this.rowFlash[r] > 0) this.rowFlash[r] -= dt; // 香蕉炮留下的黄色一行慢慢退掉
     // 天上掉阳光：从屏幕顶慢慢飘到草坪上某个随机位置
     if ((this.elapsed % SKY_SUN_EVERY) < dt) {
       this.suns.push({ x: 0.3 + Math.random() * (COLS - 0.6), y: -0.6, ty: 0.4 + Math.random() * (ROWS - 0.8), live: SKY_SUN_LIVE, value: SUN_VALUE });
@@ -253,6 +313,7 @@ export class PvzSim {
     this.delayed = this.delayed.filter((d) => d.t > 0);
     maybeSpawnBoss(this);
     tickPlants(this, dt);
+    tickJade(this, dt); // 翡翠之城：药水瓶落地/旋风/矿车铺轨道/药水法师施法（别的世界直接返回）
     tickZombies(this, dt);
     tickZShots(this, dt);
     tickProjs(this, dt);
@@ -271,8 +332,9 @@ export class PvzSim {
 
   hurt(z: Zombie, dmg: number): void {
     if (z.dead) return;
-    if (z.kind === 'ufo') { // 限伤：每秒最多 12.5
-      z.dmgT = (z.dmgT ?? 1) - 0.016; if (z.dmgT <= 0) { z.dmgT = 1; z.dmgAcc = 0; }
+    if (z.kind === 'ufo' || z.kind === 'jship') { // 限伤：每秒最多吃 12.5（飞碟和翡翠之船共用）。额度在这里累加，1 秒窗口按真实时间在 boss.ts 里走。
+      // 2026-12-13 修：原来窗口是「每挨一下扣 0.016」当成过了一帧——可豌豆几秒才挨一下，要 63 下才满一个窗口，
+      // 结果前 13 下算数、后 50 下全被吞掉；用户报「飞碟好像受不到伤害」，一测 100 发豌豆只掉 26 血
       if ((z.dmgAcc ?? 0) >= UFO_DMG_CAP) return;
       z.dmgAcc = (z.dmgAcc ?? 0) + dmg;
     }

@@ -1,7 +1,7 @@
 /** 植物大战僵尸·通用解锁植物 — 选关界面领取后全世界可用的 6 种
  *
  *  树桩四件套（冰炬/未来炬/扬刀/水豆）：不攻击，子弹「穿过自己那一列」时改造子弹；
- *  桃花剑客：近战攻击前方三格；香蕉炮：全排 30 倍伤后熄火 10 秒。 */
+ *  桃花剑客：近战攻击前方三格；香蕉炮：全排 30 倍伤后熄火 10 秒，开火时所在一整行地板闪黄（sim.flashRow）。 */
 
 import {
   ZOMBIES, TORCH_PLANTS, HYDRO_DMG, HYDRO_PIERCE, BEAN_T,
@@ -33,6 +33,7 @@ export function tickExtra(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[], _i
       if ((p.rest ?? 0) > 0) { p.rest! -= dt; return true; }
       if (inRow.length) {
         p.swing = 0.5;
+        sim.flashRow(p.row); // 开火特效：所在一整行地板变黄，再慢慢淡回原色（2026-12-13 用户定）
         const sorted = [...inRow].sort((a, b) => a.x - b.x); // 近→远
         for (const z of sorted) {
           if (ZOMBIES[z.kind].flying) sim.popBalloon(z);

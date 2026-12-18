@@ -38,6 +38,8 @@ export class Renderer {
   private nightZenith = new THREE.Color(SKY.NIGHT.zenith);
   private nightHorizon = new THREE.Color(SKY.NIGHT.horizon);
   private lastDaylight = 1;
+  /** 玩家所在位置的局部天光（0 = 封闭洞穴/室内完全没光，1 = 露天）；只缩放环境光/太阳光，不影响已烘焙的方块顶点色 */
+  private localLight = 1;
   private sunCellX = NaN;
   private sunCellY = NaN;
   private sunCellZ = NaN;
@@ -157,9 +159,7 @@ void main() {
   /** 昼夜亮度：1 = 大白天，0 = 深夜。灯变暗、天空与地平线雾按三段颜色平滑插值，夜间自动关闭阴影省 GPU */
   setDaylight(k: number): void {
     this.lastDaylight = k;
-    this.hemi.intensity = 0.3 + 0.8 * k;
-    this.sun.intensity = 0.1 + 1.1 * k;
-    this.sun.castShadow = this.quality.preset.shadows && k >= SHADOW.NIGHT_THRESHOLD;
+    this.applyLightIntensity();
     const duskW = Math.sin(Math.max(0, Math.min(1, k)) * Math.PI);
     this.skyUniforms.uZenithColor.value
       .copy(this.nightZenith)
@@ -173,6 +173,22 @@ void main() {
     (this.scene.fog as THREE.Fog).color.copy(this.skyUniforms.uHorizonColor.value);
   }
 
+  /** 局部天光：封闭环境传 0，把环境光/太阳光全关掉（方块顶点色本来就烘焙成 0，角色/怪物也跟着黑） */
+  setLocalLight(k: number): void {
+    const v = Math.max(0, Math.min(1, k));
+    if (v === this.localLight) return;
+    this.localLight = v;
+    this.applyLightIntensity();
+  }
+
+  /** 把昼夜亮度和局部天光一起换算成灯光强度 */
+  private applyLightIntensity(): void {
+    const k = this.lastDaylight;
+    this.hemi.intensity = (0.3 + 0.8 * k) * this.localLight;
+    this.sun.intensity = (0.1 + 1.1 * k) * this.localLight;
+    this.sun.castShadow = this.quality.preset.shadows && k >= SHADOW.NIGHT_THRESHOLD && this.localLight > 0.05;
+  }
+
   /** 相机摆到玩家眼睛位置；天空球同步跟随，太阳与 target 按整格坐标跟随以保持固定倾角并防阴影边缘抖动 */
   updateCamera(x: number, y: number, z: number, yaw: number, pitch: number, roll = 0): void {
     this.camera.position.set(x, y, z);
@@ -181,7 +197,25 @@ void main() {
     this.camera.rotateY(yaw);
     this.camera.rotateX(pitch);
     this.camera.rotateZ(roll);
+    this.syncSun(x, y, z);
+  }
 
+  /** 第三人称相机：摆在 (x,y,z) 看向目标点 (tx,ty,tz)，天空球跟相机、太阳跟整格坐标 */
+  updateCameraLookAt(
+    x: number, y: number, z: number,
+    tx: number, ty: number, tz: number,
+    roll = 0,
+  ): void {
+    this.camera.position.set(x, y, z);
+    this.skyMesh.position.set(x, y, z);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(tx, ty, tz);
+    if (roll) this.camera.rotateZ(roll);
+    this.syncSun(x, y, z);
+  }
+
+  /** 太阳与 target 按相机所在整格跟随，保持固定倾角并防阴影边缘抖动 */
+  private syncSun(x: number, y: number, z: number): void {
     const cx = Math.floor(x);
     const cy = Math.floor(y);
     const cz = Math.floor(z);
@@ -202,7 +236,7 @@ void main() {
     const pr = Math.min(devicePixelRatio, preset.pixelRatioMax);
     this.renderer.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = preset.shadows;
-    this.sun.castShadow = preset.shadows && this.lastDaylight >= SHADOW.NIGHT_THRESHOLD;
+    this.sun.castShadow = preset.shadows && this.lastDaylight >= SHADOW.NIGHT_THRESHOLD && this.localLight > 0.05;
     if (preset.shadows && preset.shadowMapSize > 0) {
       if (this.sun.shadow.mapSize.x !== preset.shadowMapSize) {
         this.sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);

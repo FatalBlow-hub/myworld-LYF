@@ -18,7 +18,7 @@ function hintHtml(): string {
         '左下摇杆走路（左右推是横移）· 右边空白处拖动转视角 · 右下角 ↺↻ 转身',
         '按住「挖」挖方块 / 打动物 · 「放」放方块 · 「用」开关门、上下车',
         '点快捷栏格子直接换 · 「包」开背包（能合成）· 「吃」吃东西 · 「跳」跳起来',
-        '顶上一排：「书」制作方法 · 「存」存档 · 「家」回重生点 · 「厅」进出大厅 · 「停」暂停退出',
+        '顶上一排：「书」制作方法 · 「存」存档 · 「家」回重生点 · 「厅」进出大厅 · 「三」切换第三/第一视角 · 「停」暂停退出',
         '拿着稻粒对水按「放」种水稻，拿着胡萝卜对草地或泥土按「放」种地里 · 「信」看留言板和信箱',
         '创造模式会飞：「跳」上升 · 「降」下降',
       ]
@@ -27,7 +27,7 @@ function hintHtml(): string {
         `纯键盘也行：${k('lookUp')} 抬头 · ${k('lookDown')} 低头 · ${k('turnLeft')}/${k('turnRight')} 转身`,
         `按住 ${k('mine')} 挖方块 / 打动物 · ${k('place')} 放方块 · ${k('door')} 开关门`,
         `${k('prevSlot')}/${k('nextSlot')} 选格子 · ${k('inventory')} 打开背包（能合成）· ${k('eat')} 吃东西 · ${k('jump')} 跳`,
-        `${k('save')} 存档（也会自动存）· ${k('respawn')} 回重生点 · ${k('book')} 制作方法 · ${k('settings')} 设置 · ${k('toggleZombieSpawn')} 切换僵尸生成 · 天黑对着床按 ${p('door')} 睡觉`,
+        `${k('save')} 存档（也会自动存）· ${k('respawn')} 回重生点 · ${k('book')} 制作方法 · ${k('settings')} 设置 · ${k('toggleView')} 切换第三/第一视角 · 天黑对着床按 ${p('door')} 睡觉`,
         `${k('board')} 看大厅留言板 · ${k('mail')} 看自己的信箱（都要登录）`,
         `拿着稻粒对水按 ${p('place')} 种水稻，拿着胡萝卜对草地或泥土按 ${p('place')} 种地里 · ${k('hall')} 进出大厅`,
         `坦克：${p('place')} 放地上 · 对着按 ${p('door')} 上车 · 拿炮弹按 ${p('place')} 装弹 · ${p('mine')} 开炮 · ${p('door')} 下车`,
@@ -46,7 +46,7 @@ export interface MenuActions {
   /** 带着某个账号的存档直接去大厅排队 */
   onHall: (slot: number) => void;
   /** 模式页选好了 → 开新档 */
-  onPickMode: (mode: GameMode, zombieAttack: boolean) => void;
+  onPickMode: (mode: GameMode) => void;
   /** 开新手教程：有档读档、没档开生存新档 */
   onTutorial: () => void;
   /** 手动从 saves/ 备份找回存档 */
@@ -107,9 +107,9 @@ export class Menu {
   private openModeSelect(): void {
     this.modeSelect?.dispose();
     this.modeSelect = new ModeSelect({
-      onPick: (mode, z) => { this.hide(); this.actions.onPickMode(mode, z); },
+      onPick: (mode) => { this.hide(); this.actions.onPickMode(mode); },
       onCancel: () => this.closeModeSelect(),
-    }, { zombieChecked: true });
+    });
   }
 
   private closeModeSelect(): void { this.modeSelect?.dispose(); this.modeSelect = null; }
@@ -128,7 +128,7 @@ export interface AccountMenuActions {
   /** 带着这个账号的存档直接去大厅排队 */
   onHall: () => void;
   /** 模式页选好了 → 开新档（覆盖服务器旧档，旧档进 backup） */
-  onPickMode: (mode: GameMode, zombieAttack: boolean) => void;
+  onPickMode: (mode: GameMode) => void;
   /** 删掉这个账号的存档 */
   onDelete: () => void;
   /** 开新手教程：有档读档、没档开生存新档 */
@@ -144,7 +144,7 @@ export class AccountMenu {
 
   constructor(
     private actions: AccountMenuActions,
-    private opts: { name: string; save: { mode: GameMode; zombieAttack: boolean } | null; note?: string },
+    opts: { name: string; save: { mode: GameMode } | null; note?: string },
   ) {
     this.el = document.createElement('div');
     this.el.className = 'overlay account';
@@ -227,9 +227,9 @@ export class AccountMenu {
   private openModeSelect(): void {
     this.modeSelect?.dispose();
     this.modeSelect = new ModeSelect({
-      onPick: (mode, z) => { this.hide(); this.actions.onPickMode(mode, z); },
+      onPick: (mode) => { this.hide(); this.actions.onPickMode(mode); },
       onCancel: () => this.closeModeSelect(),
-    }, { zombieChecked: this.opts.save?.zombieAttack ?? true });
+    });
   }
 
   private closeModeSelect(): void { this.modeSelect?.dispose(); this.modeSelect = null; }

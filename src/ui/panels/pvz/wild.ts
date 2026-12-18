@@ -16,7 +16,7 @@ export function tickWild(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[]): bo
   switch (p.kind) {
     case 'wsun': { // 向野葵：22秒起步，每产一次-1秒，最低10秒；大招8秒每秒产25
       p.prod = p.prod ?? WSUN_INT;
-      if (p.t >= (boosted ? beanInt : p.prod)) { p.t = 0; sim.sunNear(p, 25); p.prod = Math.max(WSUN_MIN, p.prod - 1); }
+      if (p.t >= (boosted ? beanInt : p.prod / sim.sunEarMul(p))) { p.t = 0; sim.sunNear(p, 25); p.prod = Math.max(WSUN_MIN, p.prod - 1); }
       return true;
     }
     case 'wpea': { // 扬刀豌豆：每发+2%攻速
@@ -46,7 +46,7 @@ export function tickWild(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[]): bo
       if (p.t >= (boosted ? beanInt : 1)) {
         p.t = 0;
         const t = sim.zombies.find((z) => !z.dead && z.row === p.row && z.x > p.col && z.x - p.col <= 2.5 && z.x < COLS);
-        if (t) sim.hurt(t, 2);
+        if (t) { sim.hurt(t, 2); p.swing = 0.2; } // 打中了：拳头戳一下（立绘读 swing）
       }
       return true;
     }
@@ -83,7 +83,7 @@ export function tickWild(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[]): bo
       if (p.t >= int) {
         p.t = 0;
         const t = sim.zombies.filter((z) => !z.dead && z.row === p.row && Math.abs(z.x - p.col) < 0.5 && !ZOMBIES[z.kind].flying);
-        if (t.length) { p.turbo = (p.turbo ?? 0) + 1; for (const z of t) { if (z.kind === 'bike') { sim.hurt(z, 999); p.hp = 0; } else sim.hurt(z, 1); } }
+        if (t.length) { p.turbo = (p.turbo ?? 0) + 1; for (const z of t) { if (z.kind === 'bike' || z.kind === 'jcart') { sim.hurt(z, 999); p.hp = 0; } else sim.hurt(z, 1); } } // 自行车/矿车只爆胎
       }
       return true;
     }
@@ -103,7 +103,7 @@ export function tickWild(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[]): bo
 
 /** 狂野坚果类死亡/火炬、梨炬子弹穿透：在引擎对应位置调用 */
 export function wildDeath(sim: PvzSim, p: Plant): void {
-  if (p.kind !== 'wboom' || !sim.wild) return;
+  if (p.kind !== 'wboom') return; // 哪个世界都炸（植物全世界通用）
   for (const z of sim.zombies) if (!z.dead && Math.abs(z.row - p.row) <= 1 && Math.abs(z.x - p.col) <= 1.5 && !ZOMBIES[z.kind].flying) sim.hurt(z, POTATO_DMG);
   sim.pushLog('爆炸坚果炸了！');
 }

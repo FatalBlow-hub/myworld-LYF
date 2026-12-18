@@ -12,8 +12,9 @@ export interface FoodEffect {
   /** 移速加成（秒）与倍率 */
   boostSeconds?: number;
   boostMult?: number;
-  /** 接下来 seconds 秒里缓慢回 hp 点血（红花蜜茶 / 水果拼盘） */
-  slowHeal?: { seconds: number; hp: number };
+  /** 接下来 seconds 秒里缓慢回 hp 点血（红花蜜茶 / 水果拼盘）；
+   *  step = 每次攒够几点回一次，缺省 1 点（半颗心）；茶给 2 = 整颗心一跳（2026-12-13） */
+  slowHeal?: { seconds: number; hp: number; step?: number };
   /** 挖掘加速秒数（水果拼盘） */
   hasteSeconds?: number;
   /** 方向反转秒数：前进变后退、左右转互换（颠倒香蕉液） */
@@ -35,6 +36,7 @@ export interface FoodEffect {
 /** 吃东西的效果：物品ID → { hunger: 回饥饿, hp: 回血（负数=扣血，生肉难吃！） } */
 export const EAT_HP: Record<number, FoodEffect> = {
   100: { hunger: 1, hp: -1 }, // 生肉 +1 饥饿 -1 血
+  417: { hunger: 1, hp: 2 },  // 冰淇淋（冰淇淋机做的）+1 饥饿 +1 颗心
   101: { hunger: 1, hp: 4 },  // 熟肉 +1 饥饿 +4 血
   120: { hunger: 1, hp: 1 },  // 稻粒 +1 饥饿 +1 血（半颗心）
   125: { hunger: 0, hp: 3, boostSeconds: 60, boostMult: 1.5 }, // 腌菜桶 +3 血，吃完还跑得快（看下面的 BOOST）
@@ -97,6 +99,8 @@ export const EAT_HP: Record<number, FoodEffect> = {
   392: { hunger: 1.5, hp: 0 },                                   // 胡萝卜炒蘑菇
   // 猎装与丝线（2026-11-01）：绷带是用品不是食物，但走同一张表——按 E 使用瞬间回 2 血，不顶饿
   395: { hunger: 0, hp: 2 },                                     // 速修绷带
+  // 茶（2026-12-13 用户定）：+1 饥饿（跟两种花茶一样）；一共 3 秒、每秒回 1 颗心（6 血，每攒够 2 血跳一次 = 整颗心）
+  410: { hunger: 1, hp: 0, slowHeal: { seconds: 3, hp: 6, step: 2 } },
 };
 
 
@@ -122,7 +126,11 @@ export const CROP = {
   CARROT_CHANCE: 0.01,      // 草方块自然生成胡萝卜植株的概率（1%）
   PUMPKIN_CHANCE: 0.005,    // 草方块自然生成南瓜植株的概率（0.5%）
   MELON_CHANCE: 0.005,      // 草方块自然生成西瓜植株的概率（0.5%）
+  TEA_CHANCE: 0.01,         // 草方块自然长出茶草的概率（1%，2026-12-13 用户定；在胡萝卜/南瓜/西瓜都没中的格子上单独再掷一次）
 };
+
+/** 干茶草方块（2026-12-13 用户定）：没有碰撞，人能走进去，但走得慢——移速乘这个倍率 */
+export const TEA_HAY_SPEED = 0.5;
 
 
 /** 玻璃锥：玻璃碴磨的小刀 */

@@ -149,8 +149,9 @@ export function mine(world: World, hit: BlockHit): number {
   return drop;
 }
 
-/** 放方块：放在指着的那面的相邻格；指着花草时直接顶替；门要占两格高；带朝向的记 meta。返回是否放成功 */
-export function place(world: World, hit: BlockHit, blockId: number, body: PlayerBody, meta = 0): boolean {
+/** 放方块：放在指着的那面的相邻格；指着花草时直接顶替；门要占两格高；带朝向的记 meta。
+ *  pc = 电脑编号（只有电脑有）：放到地上后记进这一格的 meta，下次开机就知道是哪一台、该读哪份存档。返回是否放成功 */
+export function place(world: World, hit: BlockHit, blockId: number, body: PlayerBody, meta = 0, pc = 0): boolean {
   if (BLOCKS[blockId]?.item) return false; // 物品不能放到世界里
   // 指着草/花放东西 → 放在它自己那格（不然花草会挡着放不了）
   const soft = isPlant(world.getBlock(hit.x, hit.y, hit.z));
@@ -184,6 +185,7 @@ export function place(world: World, hit: BlockHit, blockId: number, body: Player
   if (overlapsPlayer(body, x, y, z)) return false;  // 不能把自己埋进去
   world.setBlock(x, y, z, blockId);
   if (BLOCKS[blockId].oriented) world.setMeta(x, y, z, meta);
+  else if (pc) world.setMeta(x, y, z, pc); // 电脑不朝向，这一格的 meta 空着，正好记编号
   if (blockId === DOOR_CLOSED) {
     world.setBlock(x, y + 1, z, DOOR_CLOSED);
     if (BLOCKS[blockId].oriented) world.setMeta(x, y + 1, z, meta); // 上半截朝向跟着下半截
@@ -214,6 +216,20 @@ export function plantCarrot(world: World, hit: BlockHit): boolean {
   const soil = world.getBlock(x, y - 1, z);
   if (soil !== GRASS && soil !== DIRT) return false; // 只认草地和泥土
   world.setBlock(x, y, z, CARROT_SEED);
+  return true;
+}
+
+/** 种茶叶：拿着茶叶对草地/泥土按 L，先长成茶苗（之后由 World.tickTea 推进生长）。
+ *  指着杂草/花也能种：和放方块一样直接顶替掉那棵草。 */
+export function plantTea(world: World, hit: BlockHit): boolean {
+  let x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
+  const cur = world.getBlock(hit.x, hit.y, hit.z);
+  if (isPlant(cur)) { x = hit.x; y = hit.y; z = hit.z; }
+  const at = world.getBlock(x, y, z);
+  if (at !== AIR && !isPlant(at)) return false;
+  const soil = world.getBlock(x, y - 1, z);
+  if (soil !== GRASS && soil !== DIRT) return false;
+  world.plantTea(x, y, z);
   return true;
 }
 

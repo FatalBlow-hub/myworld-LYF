@@ -282,15 +282,12 @@ export function attachAddict(deps) {
         updatedAt: row ? row.updated_at : null,
         mode: data?.mode ?? null,
         everCreative: gs ? gs.ever_creative === 1 : !!data?.everCreative,
-        zombieAttack: data?.zombieAttack ?? null,
         character: data?.character ?? null,
         islandType: data?.islandType ?? null,
         coins: gs ? gs.coins : (data?.coins ?? 0),      // 权威岛币优先
         creativeBlocked: gs ? gs.creative_blocked === 1 : false,
-        zombieForced: gs && (gs.zombie_forced === 0 || gs.zombie_forced === 1) ? gs.zombie_forced : null,
         hp: data?.hp ?? null,
         itemCount: filled(inv.hotbar) + filled(inv.storage) + filled(inv.armor) + filled(inv.waistbag),
-        warriors: Array.isArray(data?.warriors) ? data.warriors.length : 0,
         tanks: Array.isArray(data?.tanks) ? data.tanks.length : 0,
         learned: Array.isArray(data?.learned) ? data.learned.length : 0,
       });

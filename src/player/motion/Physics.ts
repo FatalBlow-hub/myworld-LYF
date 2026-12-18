@@ -1,7 +1,7 @@
 /** 物理 — 玩家是个长方体盒子：受重力、撞方块会停下、水里能游、能自动跨上一格台阶 */
 
-import { PLAYER, SKATES, TANK, WAISTBAG } from '../../config';
-import { LAVA, SWAMP_DROWN, WATER, isLadder, isSwamp } from '../../world/blocks/Block';
+import { PLAYER, SKATES, TANK, TEA_HAY_SPEED, WAISTBAG } from '../../config';
+import { LAVA, SWAMP_DROWN, TEA_HAY, WATER, isLadder, isSwamp } from '../../world/blocks/Block';
 import { World } from '../../world/World';
 import { Controller } from './Controller';
 
@@ -32,6 +32,8 @@ export interface PlayerBody {
   driving: boolean;
   /** 身体泡着的泽液 ID（0 = 没在泽液里），碰泽液扣血就靠它 */
   swampId: number;
+  /** 正踩着的火（0 = 没踩火，1 = 普通红火，2 = 蓝色灵火）；Game 每帧从 FireSystem 读回来给 Health 扣血 */
+  fireId: number;
   /** 幻泽液头晕倒计时：>0 时镜头左右摇摆 */
   swayT: number;
   swayPhase: number;
@@ -45,7 +47,7 @@ export interface PlayerBody {
 }
 
 export function createBody(x: number, y: number, z: number): PlayerBody {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, onGround: false, inWater: false, headInWater: false, flying: false, fellFrom: y, speedBoostT: 0, speedBoostMult: 1, skating: false, skateFallT: 0, glassBag: false, driving: false, swampId: 0, swayT: 0, swayPhase: 0, breathT: 0, frozenT: 0, hasteT: 0, flipT: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, onGround: false, inWater: false, headInWater: false, flying: false, fellFrom: y, speedBoostT: 0, speedBoostMult: 1, skating: false, skateFallT: 0, glassBag: false, driving: false, swampId: 0, fireId: 0, swayT: 0, swayPhase: 0, breathT: 0, frozenT: 0, hasteT: 0, flipT: 0 };
 }
 
 export interface FrameEvents {
@@ -55,15 +57,21 @@ export interface FrameEvents {
   horizontalDistance: number;
 }
 
-/** 宽 w、高 h 的盒子在 (x,y,z) 会不会卡进实心方块（玩家和动物共用，含异形碰撞盒） */
-export function collidesAABB(world: World, x: number, y: number, z: number, w: number, h: number): boolean {
+/** 宽 w、高 h 的盒子在 (x,y,z) 会不会卡进实心方块（玩家和动物共用，含异形碰撞盒）。
+ *  leaf = 开着的门板也算（默认不算：小怪/动物照旧能挤过门板） */
+export function collidesAABB(world: World, x: number, y: number, z: number, w: number, h: number, leaf = false): boolean {
   const hw = w / 2;
-  return world.hitsBox(x - hw, y, z - hw, x + hw, y + h, z + hw);
+  return world.hitsBox(x - hw, y, z - hw, x + hw, y + h, z + hw, leaf);
 }
 
 /** 玩家的盒子占没占实心方块 */
 function collides(world: World, x: number, y: number, z: number): boolean {
   return collidesAABB(world, x, y, z, PLAYER.WIDTH, PLAYER.HEIGHT);
+}
+
+/** 玩家的盒子是不是「只」卡在开着的门板里（别的实心方块都没碰到）：老存档里站在门板上的、传送落进门板的都算 */
+function inOpenLeaf(world: World, x: number, y: number, z: number): boolean {
+  return !collides(world, x, y, z) && collidesAABB(world, x, y, z, PLAYER.WIDTH, PLAYER.HEIGHT, true);
 }
 
 /** 会走路的盒子（动物/僵尸共用）水平挪一步：撞墙就试试抬 1 格跨上去 */
@@ -102,23 +110,38 @@ function swampAt(world: World, x: number, y: number, z: number): number {
   return 0;
 }
 
+/** 身体（长方体）有没有泡在干茶草方块里：它没有碰撞，人能整个走进去，但走得慢 */
+function inTeaHay(world: World, x: number, y: number, z: number): boolean {
+  const half = PLAYER.WIDTH / 2;
+  for (let bx = Math.floor(x - half); bx < x + half; bx++) {
+    for (let bz = Math.floor(z - half); bz < z + half; bz++) {
+      for (let by = Math.floor(y); by < y + PLAYER.HEIGHT; by++) {
+        if (world.getBlock(bx, by, bz) === TEA_HAY) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function isLadderAt(world: World, x: number, y: number, z: number): boolean {
   return isLadder(world.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)));
 }
 
-/** 一轴一轴地挪，撞了就退回；水平撞墙且在地面时尝试跨上一格 */
+/** 一轴一轴地挪，撞了就退回；水平方向撞墙且在地面时尝试跨上一格 */
 function moveAxis(body: PlayerBody, world: World, axis: 'x' | 'y' | 'z', delta: number): boolean {
   if (delta === 0) return false;
   const old = body[axis];
+  // 开着的门板只挡「走进去」：挪之前就站在门板里（老存档/传送）的放行，不然一进游戏就卡死，永远走不出来
+  const inLeaf = inOpenLeaf(world, body.x, body.y, body.z);
   body[axis] += delta;
-  if (!collides(world, body.x, body.y, body.z)) return false;
+  if (!collidesAABB(world, body.x, body.y, body.z, PLAYER.WIDTH, PLAYER.HEIGHT, !inLeaf)) return false;
   body[axis] = old;
 
   // 水平方向撞墙 + 站地上 → 试试抬高 1 格走过去（走楼梯的感觉）
   if (axis !== 'y' && body.onGround) {
     body.y += 1;
     body[axis] += delta;
-    if (!collides(world, body.x, body.y, body.z)) return false;
+    if (!collidesAABB(world, body.x, body.y, body.z, PLAYER.WIDTH, PLAYER.HEIGHT, !inLeaf)) return false;
     body[axis] = old;
     body.y -= 1;
   }
@@ -152,7 +175,7 @@ export function stepPhysics(body: PlayerBody, world: World, input: Controller, d
   body.inWater ||= body.swampId !== 0;
   body.headInWater ||= body.swampId === SWAMP_DROWN;
 
-  // 水平速度：直接给速度（街机手感），水里打个折，吃腌菜桶/橙子跑得快
+  // 水平速度：直接给速度（街机手感），水里打个折，吃腌菜桶/橙子跑得快，泡在干茶草方块里走得慢
   body.speedBoostT = Math.max(0, body.speedBoostT - dt);
   if (body.speedBoostT <= 0) body.speedBoostMult = 1;
   body.swayT = Math.max(0, body.swayT - dt);   // 幻泽液头晕倒计时
@@ -168,7 +191,9 @@ export function stepPhysics(body: PlayerBody, world: World, input: Controller, d
   const boost = body.speedBoostT > 0 ? body.speedBoostMult : 1;
   const skateMult = body.skating && !body.driving ? SKATES.SPEED_MULT : 1;
   const bagMult = body.glassBag ? WAISTBAG.GLASS_SPEED : 1;
-  const speed = PLAYER.SPEED * boost * (body.driving ? TANK.SPEED_MULT : 1) * skateMult * bagMult * (body.inWater ? 0.55 : body.flying ? PLAYER.FLY_MOVE : 1);
+  // 泡在干茶草方块里：没有碰撞，但脚/身子/头有一部分在里面就走得慢（创造模式飞行不算走路）
+  const hayMult = body.flying ? 1 : inTeaHay(world, body.x, body.y, body.z) ? TEA_HAY_SPEED : 1;
+  const speed = PLAYER.SPEED * boost * (body.driving ? TANK.SPEED_MULT : 1) * skateMult * bagMult * hayMult * (body.inWater ? 0.55 : body.flying ? PLAYER.FLY_MOVE : 1);
   // 前后 + 横移合成一个方向；斜着走要归一化，不然对角线会比直线快 1.41 倍
   let mx = fwd * fx + strafe * rx;
   let mz = fwd * fz + strafe * rz;

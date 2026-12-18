@@ -109,7 +109,7 @@ export const ACTION_LABEL: Record<Action, string> = {
   lookUp: '抬头', lookDown: '低头', jump: '跳 / 往上升', descend: '飞的时候往下降',
   mine: '挖方块 / 打人', place: '放方块 / 用东西', door: '开关门 / 上下车',
   prevSlot: '选上一格', nextSlot: '选下一格', inventory: '打开背包', split: '拆分物品',
-  eat: '吃东西', toggleHunger: '饥饿开关', toggleZombieSpawn: '僵尸生成开关',
+  eat: '吃东西', toggleHunger: '饥饿开关', toggleView: '切换视角（三 / 一）',
   pause: '暂停', save: '手动存档', respawn: '回重生点', book: '制作方法',
   quit: '回主菜单', hall: '进出大厅', settings: '打开设置',
   board: '大厅留言板', mail: '我的信箱', give: '送礼物', chat: '聊天',

@@ -1,12 +1,13 @@
 /** 背包 — 格子制：快捷栏 9 格 + 储物 27 格 + 装备 4 格 + 合成 2×2，鼠标捏着东西搬来搬去 */
 
 import { BLACK_PICK, SKATES, STACK_MAX } from '../config';
-import { BLACK_PICKAXE, FISH_ROD_USES, LIQUID_FILL, ROLLER_SKATES, Slots, Stack, SWORD_OF, WAISTBAG_CAPACITY, WAISTBAG_SLOT, isWaistbag, liquidCapOf } from '../world/blocks/Block';
+import { BLACK_PICKAXE, COMPUTER, ENDLESS_PICKAXE, FISH_ROD_USES, LIQUID_FILL, ROLLER_SKATES, Slots, Stack, SWORD_OF, WAISTBAG_CAPACITY, WAISTBAG_SLOT, isWaistbag, liquidCapOf } from '../world/blocks/Block';
 
-/** 一格最多叠几个：液体容器装的是"格数"（瓶 1 格、桶 3 格）；轮滑鞋/黑色木镐/剑/钓鱼竿独占一格，耐久另外记录 */
+/** 一格最多叠几个：液体容器装的是"格数"（瓶 1 格、桶 3 格）；轮滑鞋/黑色木镐/剑/钓鱼竿/腰包独占一格，耐久另外记录；
+ *  电脑也独占一格（2026-12-13 起）：一台电脑一个编号、各存各的，摞在一起就分不清谁是谁了 */
 export function stackMaxFor(id: number): number {
   if (id in LIQUID_FILL) return liquidCapOf(LIQUID_FILL[id].bucket);
-  if (id === ROLLER_SKATES || id === BLACK_PICKAXE || id in SWORD_OF || id in FISH_ROD_USES || isWaistbag(id)) return 1;
+  if (id === ROLLER_SKATES || id === BLACK_PICKAXE || id === ENDLESS_PICKAXE || id === COMPUTER || id in SWORD_OF || id in FISH_ROD_USES || isWaistbag(id)) return 1;
   return STACK_MAX;
 }
 import { CraftMatch } from '../world/recipes/Recipes';
@@ -14,15 +15,16 @@ import { GameMode } from './stats/Health';
 
 export type { Slots, Stack };
 
-function newStack(id: number, count: number, durability?: number): Stack {
+function newStack(id: number, count: number, durability?: number, pc?: number): Stack {
   // 轮滑鞋按摔倒次数记耐久；黑色木镐按挖掉的方块数记耐久（挖满 30 个就没了）；剑按还能砍几刀记；鱼竿按还能钓几条记
   if (id === ROLLER_SKATES) return { id, count, durability: durability ?? SKATES.MAX_FALLS };
   if (id === BLACK_PICKAXE) return { id, count, durability: durability ?? BLACK_PICK.USES };
+  if (id === ENDLESS_PICKAXE) return { id, count, durability: Infinity };
   const sword = SWORD_OF[id];
   if (sword) return { id, count, durability: durability ?? sword.uses };
   const rod = FISH_ROD_USES[id];
   if (rod) return { id, count, durability: durability ?? rod };
-  return { id, count };
+  return pc ? { id, count, pc } : { id, count }; // 电脑编号：没开过机的新电脑没有
 }
 
 export class Inventory {
@@ -41,19 +43,26 @@ export class Inventory {
     return this.mode === 'creative';
   }
 
+  /** 武器/镐的生效位：装备栏从上往下第 3 格（护腿位，index 2）。
+   *  2026-12-18 用户定：剑和镐必须放这里才生效，拿在手上（快捷栏）不管用。 */
+  get weapon(): Stack | null {
+    return this.armor[2];
+  }
+
   get waistbagCapacity(): number {
     return WAISTBAG_CAPACITY[this.armor[WAISTBAG_SLOT]?.id ?? 0] ?? 0;
   }
 
-  /** 捡东西进包：先往同类的堆上叠，再塞空格；快捷栏优先 */
-  add(id: number, n = 1, durability?: number): void {
+  /** 捡东西进包：先往同类的堆上叠，再塞空格；快捷栏优先。
+   *  pc = 电脑编号：现成的一台电脑换一副新面孔进包（挖下来的、地上捡的）时要带上，不带就成了没开过机的新电脑 */
+  add(id: number, n = 1, durability?: number, pc?: number): void {
     n = this.mergeInto(this.hotbar, id, n);
     n = this.mergeInto(this.storage, id, n);
-    n = this.fillEmpty(this.hotbar, id, n, durability);
-    n = this.fillEmpty(this.storage, id, n, durability);
+    n = this.fillEmpty(this.hotbar, id, n, durability, undefined, pc);
+    n = this.fillEmpty(this.storage, id, n, durability, undefined, pc);
     if (this.waistbagCapacity && !isWaistbag(id)) {
       n = this.mergeInto(this.waistbag, id, n, this.waistbagCapacity);
-      this.fillEmpty(this.waistbag, id, n, durability, this.waistbagCapacity);
+      this.fillEmpty(this.waistbag, id, n, durability, this.waistbagCapacity, pc);
     }
   }
 
@@ -89,11 +98,11 @@ export class Inventory {
     return n;
   }
 
-  private fillEmpty(slots: Slots, id: number, n: number, durability?: number, limit = slots.length): number {
+  private fillEmpty(slots: Slots, id: number, n: number, durability?: number, limit = slots.length, pc?: number): number {
     for (let i = 0; i < limit && n > 0; i++) {
       if (!slots[i]) {
         const move = Math.min(stackMaxFor(id), n);
-        slots[i] = newStack(id, move, durability);
+        slots[i] = newStack(id, move, durability, pc);
         n -= move;
       }
     }
@@ -127,7 +136,8 @@ export class Inventory {
       return;
     }
     if (cur.id === h.id) {
-      const move = Math.min(lim(cur.id) - cur.count, h.count);
+      // Math.max(0, …)：老档里摞在一起的电脑（一格好几个）改成一格一个以后，这里的余量会是负数，不拦着就把数量挪反了
+      const move = Math.max(0, Math.min(lim(cur.id) - cur.count, h.count));
       cur.count += move;
       h.count -= move;
       if (h.count <= 0) this.held = null;
@@ -135,7 +145,7 @@ export class Inventory {
     }
     // 不同类：交换；格子装不下整摞时，装不下的先塞回背包
     const keep = Math.min(lim(h.id), h.count);
-    if (h.count > keep) this.add(h.id, h.count - keep);
+    if (h.count > keep) this.giveBack({ ...h, count: h.count - keep });
     slots[i] = { ...h, count: keep };
     this.held = cur;
   }
@@ -176,6 +186,8 @@ export class Inventory {
     if (match.consume.some(([id, n]) => n <= 0 || from.reduce((sum, s) => sum + (s?.id === id ? s.count : 0), 0) < n)) return false;
     if (from.some((s) => s && s.id in LIQUID_FILL) && from.filter(Boolean).length !== 1) return false;
     if (match.uncraft) {
+      // 开过机的电脑不许拆：拆成芯片和铁粒，它上面的存档就找不回来了（没开过机的新电脑照旧能拆）
+      if (from.some((s) => s?.id === COMPUTER && !!s.pc)) return false;
       const check = new Inventory(this.mode);
       for (const key of ['hotbar', 'storage'] as const) {
         this[key].forEach((s, i) => { check[key][i] = s ? { ...s } : null; });
@@ -264,11 +276,45 @@ export class Inventory {
     return n;
   }
 
+  /** 把现成的一摞东西还回背包（关面板时手上捏着的、收购箱不收的）：耐久、电脑编号都跟着走。
+   *  老档里摞成一堆的独占格物品（电脑）整摞放进一个空格、或者并到另一堆同样的——一格一个地拆，格子不够就丢了 */
+  giveBack(s: Stack): void {
+    const max = stackMaxFor(s.id);
+    if (s.count > max) {
+      // 腰包只算穿在身上的那几格（没解锁的格子放了东西也看不见）
+      const usable: [Slots, number][] = [[this.hotbar, this.hotbar.length], [this.storage, this.storage.length], [this.waistbag, this.waistbagCapacity]];
+      for (const [slots, n] of usable) {
+        const pile = slots.slice(0, n).find((x) => x && x !== s && x.id === s.id && x.count > max);
+        if (pile) { pile.count += s.count; return; }
+      }
+      for (const [slots, n] of usable) {
+        const i = slots.slice(0, n).findIndex((x) => !x);
+        if (i >= 0) { slots[i] = s; return; }
+      }
+    }
+    this.add(s.id, s.count, s.durability, s.pc);
+  }
+
   /** 关面板时手上还捏着东西 → 塞回包里 */
   returnHeld(): void {
     if (this.held) {
-      this.add(this.held.id, this.held.count, this.held.durability);
+      this.giveBack(this.held);
       this.held = null;
+    }
+  }
+
+  /** 读档用：把一格放多了的独占格物品拆开（电脑 2026-12-13 起一格一台，老档里是摞在一起的）；
+   *  背包塞不下的剩下的原样留着——放的时候一次放一台，不会丢 */
+  splitOverfull(): void {
+    const groups: Slots[] = [this.hotbar, this.storage];
+    if (this.waistbagCapacity) groups.push(this.waistbag);
+    for (const slots of groups) {
+      for (const s of slots) {
+        if (s?.id !== COMPUTER || s.count <= 1) continue;
+        const extra = Math.min(s.count - 1, this.roomFor(COMPUTER));
+        s.count -= extra;
+        this.add(COMPUTER, extra, undefined, s.pc);
+      }
     }
   }
 }

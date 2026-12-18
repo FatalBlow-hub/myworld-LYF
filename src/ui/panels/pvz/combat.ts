@@ -3,10 +3,12 @@
  *  2026-12-04 新弹种：aqua 水豆(可穿透) / epea 电能豆(麻痹) / roller 仙人掌刺球(穿透+命中停顿)。
  *  通用树桩（冰炬/未来炬/扬刀/水豆）在子弹穿过自己那一列时改造子弹，逻辑在 extra.ts。 */
 
-import { COLS, PLANTS, ZOMBIES, BALL_SPEED, BALL_AQUA_DMG, CACTUS_DWELL, EPOPPA_STUN, MOSSPEA_POISON } from './data';
+import { COLS, plantCn, ZOMBIES, BALL_SPEED, BALL_AQUA_DMG, CACTUS_DWELL, EPOPPA_STUN, EPOPPA_KNOCK_CHANCE, EPOPPA_KNOCK_DIST, KNOCK_MAX_X, MOSSPEA_POISON } from './data';
+import { JADE_FREEZE } from './jade-data';
 import type { PvzSim } from './engine';
 import { torchPass } from './extra';
 import { wildTorchPass } from './wild';
+import { isBossKind } from './boss';
 
 export function tickProjs(sim: PvzSim, dt: number): void {
   for (const pr of sim.projs) {
@@ -16,7 +18,10 @@ export function tickProjs(sim: PvzSim, dt: number): void {
     if (landing) pr.x += (pr.tx - pr.x) * Math.min(1, dt * 4);
     else {
       const prevX = pr.x; pr.x += pr.vx * dt;
-      if (sim.wild) { const c = wildTorchPass(sim, pr.kind, pr.row, prevX, pr.x, pr.dmg); if (c.kind !== pr.kind) { pr.kind = c.kind as never; pr.dmg = c.dmg; } }
+      { // 狂野火炬/梨炬：植物全世界通用后（2026-12-06）哪个世界都可能带着，子弹穿过就变
+        const c = wildTorchPass(sim, pr.kind, pr.row, prevX, pr.x, pr.dmg);
+        if (c.kind !== pr.kind) { pr.kind = c.kind as never; pr.dmg = c.dmg; }
+      }
       torchPass(sim, pr, prevX, pr.x); // 通用树桩：子弹穿过才触发
     }
     const landed = !landing || Math.abs(pr.tx - pr.x) < 0.15;
@@ -49,7 +54,10 @@ export function tickProjs(sim: PvzSim, dt: number): void {
         const hit = sim.zombies.find((z) => !z.dead && z.row === pr.row && Math.abs(z.x - pr.x) < 0.45 && z.x > 0 && !z.charm);
         if (hit) {
           if (ZOMBIES[hit.kind].flying) sim.popBalloon(hit);
-          else sim.hurt(hit, pr.dmg);
+          else {
+            if (pr.space) hit.poisonT = Math.max(hit.poisonT, 3); // 超时空投手/太空蒲公英的太空弹：和直线弹一样附带太空效果（原来漏了，2026-12-13）
+            sim.hurt(hit, pr.dmg);
+          }
           pr.dmg = -1;
         }
       }
@@ -60,12 +68,21 @@ export function tickProjs(sim: PvzSim, dt: number): void {
       if (hit) {
         if (ZOMBIES[hit.kind].flying) { sim.popBalloon(hit); pr.dmg = -1; }
         else {
-          sim.hurt(hit, pr.dmg);
+          // 先上状态再扣血：这一下要是把僵尸打死了，hurt() 里结算死亡时才知道它是「中毒死的」——毒死的僵尸脚下留毒液地块。
+          // 原来是先扣血后上毒，被毒液弹/藓弹/太空弹一发打死的僵尸不留地块（2026-12-13 用户报障：
+          // 受到太空效果死的僵尸不会留下毒液，原版 19 关起毒系植物没地方种）
           if (pr.kind === 'ice' || pr.ice) hit.slowT = 4;
           if (pr.kind === 'venom') hit.poisonT = 5;
           if (pr.space) hit.poisonT = Math.max(hit.poisonT, 3); // 太空子弹附带太空效果
           if (pr.kind === 'moss') hit.poisonT = Math.max(hit.poisonT, MOSSPEA_POISON);
+          sim.hurt(hit, pr.dmg);
           if (pr.kind === 'epea') hit.zapT = EPOPPA_STUN; // 电能豆麻痹 0.5 秒
+          if (pr.kind === 'jade') sim.emeraldFreeze(hit, JADE_FREEZE); // 翡翠子弹：绿色翡翠冰块冻 1 秒（车/BOSS 免疫）
+          // 电能豆 1/3 概率把僵尸往后击退 0.5 格（2026-12-06 用户定）；BOSS 站桩不吃击退——
+          // 它们的位置不会自己走回来，被推出右边界（x>10）后子弹够不着，这关就打不赢了。
+          // 击退最多退到草坪右缘（KNOCK_MAX_X）：再往外就出屏了，玩家看到的是僵尸「突然隐身」（2026-12-06 用户报障）；
+          // 屏幕外正在走进来的僵尸(x>右缘)算出来是 0，不会被反过来拽进草坪
+          if (pr.kind === 'epea' && !hit.dead && !isBossKind(hit.kind) && Math.random() < EPOPPA_KNOCK_CHANCE) hit.x += Math.min(EPOPPA_KNOCK_DIST, Math.max(0, KNOCK_MAX_X - hit.x));
           pr.dmg = -1;
         }
       }
@@ -83,7 +100,7 @@ export function tickBalls(sim: PvzSim, dt: number): void {
     const col = Math.floor(b.x);
     if (col >= 0 && col < COLS) {
       const p = sim.plantAt(b.row, col);
-      if (p) { p.hp = 0; p.pumpkin = 0; sim.pushLog(`腐败球碾碎了${PLANTS[p.kind].cn}！`); }
+      if (p) { p.hp = 0; p.pumpkin = 0; sim.pushLog(`腐败球碾碎了${plantCn(p.kind, p.space)}！`); }
     }
     if (b.x < -0.5) b.hp = 0;
   }

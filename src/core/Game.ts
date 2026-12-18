@@ -1,7 +1,7 @@
 /** 游戏主循环 — 把所有模块装配起来，每帧按固定顺序驱动它们 */
 
 import * as THREE from 'three';
-import { ARENA, CHUNK, CS, DAY, ISLAND_TYPES, IslandType, MOUSE, PLAYER, PVP, VOID_Y, VisitPerm, WOLF, WORLD_SEED } from '../config';
+import { ARENA, CHUNK, CREEPER, CS, DAY, ISLAND_TYPES, IslandType, MOUSE, PLAYER, PVP, VOID_Y, VisitPerm, WOLF, WORLD_SEED } from '../config';
 import { World } from '../world/World';
 import { VOID_ARENA_SPAWN } from '../world/maps/ArenaMaps';
 import { Arena } from './scenes/Arena';
@@ -33,7 +33,6 @@ import { GiftsSystem } from './systems/Gifts';
 import { TrapSystem } from './systems/Traps';
 import { SeasonWeatherSystem } from './systems/SeasonWeather';
 import { EconomySystem } from './systems/Economy';
-import { SummonsSystem } from './systems/Summons';
 import { TravelerSystem } from './systems/TravelerSys';
 import { Fishing } from './systems/Fishing';
 import { TouchControls } from '../ui/touch/TouchControls';
@@ -46,8 +45,7 @@ import { Tutorial, TutorialStep } from '../ui/panels/Tutorial';
 import { Panel } from '../ui/panels/Panel';
 import { Mobs } from '../entities/mobs/Mobs';
 import { ItemDrop } from '../entities/objects/ItemDrop';
-import { CHARACTER_NAMES, VisitAvatar, pickCharacter } from '../entities/creatures/Character';
-import { WARRIOR_TIER_NAMES } from '../entities/summons/Warrior';
+import { CHARACTER_NAMES, CharacterModel, VisitAvatar, createCharacter, pickCharacter } from '../entities/creatures/Character';
 import { ContainerPanel } from '../ui/panels/Container';
 import { DyePanel } from '../ui/panels/DyePanel';
 import { RecipeBook } from '../ui/panels/RecipeBook';
@@ -85,10 +83,22 @@ import { TntGame } from '../ui/panels/TntGame';
 import { PvzPanel } from '../ui/panels/PvzPanel';
 import {
   LEVELS as PVZ_LEVELS, PlantKind as PvzPlantKind,
-  ALIEN_FROM as PVZ_ALIEN_FROM, WILD_FROM as PVZ_WILD_FROM, LONDON_FROM as PVZ_LONDON_FROM, XIAN_FROM as PVZ_XIAN_FROM,
+  ALIEN_FROM as PVZ_ALIEN_FROM, WILD_FROM as PVZ_WILD_FROM, LONDON_FROM as PVZ_LONDON_FROM, XIAN_FROM as PVZ_XIAN_FROM, JADE_FROM as PVZ_JADE_FROM,
+  bossCoins as pvzBossCoins,
 } from '../ui/panels/pvz/data';
+import { JADE_BOSS_TEA } from '../ui/panels/pvz/jade-data';
 import { ENDLESS_BLOCK } from '../world/blocks/tech';
+import { TEA_LEAF } from '../world/blocks/tea';
 import { probeAuth } from '../ui/account/Auth';
+import type { PcWorld } from './systems/PcSaves';
+
+/** 植物大战僵尸第 i 关打完算哪个世界的第几关：通关回调和「奖励领过没有」共用，关卡表一挪也对得上 */
+function levelProgress(i: number): { world: PcWorld; done: number } {
+  const lv = PVZ_LEVELS[i];
+  const world: PcWorld = lv.alien ? 'alien' : lv.wild ? 'wild' : lv.london ? 'london' : lv.xian ? 'xian' : lv.jade ? 'jade' : 'level';
+  const base = lv.alien ? PVZ_ALIEN_FROM : lv.wild ? PVZ_WILD_FROM : lv.london ? PVZ_LONDON_FROM : lv.xian ? PVZ_XIAN_FROM : lv.jade ? PVZ_JADE_FROM : 0;
+  return { world, done: i - base + 1 };
+}
 
 export type SceneMode = 'island' | 'hall' | 'visit' | 'void' | 'arena' | 'cs'; // cs=红焰大赛的 CS 沙漠场地
 
@@ -116,6 +126,12 @@ export class Game {
   private appearance = new Appearance();
   /** 访岛时站在岛主重生点旁的岛主小人 */
   private visitAvatar = new VisitAvatar();
+  /** 第三视角下看到的自己（玩家自己的 3D 小人）；第一视角时藏起来 */
+  private selfModel: CharacterModel | null = null;
+  /** 视角：默认第三人称（看得到自己整个人），点「三」/按 N 切到第一人称 */
+  private viewMode: 'third' | 'first' = 'third';
+  /** 第三视角相机锁定的朝向（开局正面方向）：相机角度固定不随玩家转身转，玩家转身只转模型 */
+  private viewYaw: number | null = null;
   /** 真·双人同屏：位置/方块互播、对面小人的渲染与收尾（会话断了自动退回快照模式） */
   private visitSync: VisitSync;
   /** 登录账号名：白萝卜价的个人种子（每个人每天的萝卜价都不一样） */
@@ -149,7 +165,6 @@ export class Game {
   private fireworks: Fireworks | null = null;
   /** 玩法子系统（构造器里建好，ctx 全走 getter 晚绑定） */
   private trapSys!: TrapSystem;
-  private summons!: SummonsSystem;
   private travelerSys!: TravelerSystem;
   /** CS 本地大赛系统（CsMatch + CS 商店 + 开枪点亮视野） */
   private csLocal!: CsLocalSystem;
@@ -199,6 +214,7 @@ export class Game {
    *    __game.debug.give(404, 1); __game.debug.select(0)   → 拿一台电脑到手上
    *    __game.debug.setBlock(x,y,z,404); __game.debug.openComputer(x,y,z) → 直接开机
    *    __game.debug.tnt()                    → TNT 局内状态（screen/elapsed/coop/奖励次数）
+   *    __game.debug.computers()              → 每台电脑各存了什么植物大战僵尸进度（active = 当前开着的那台的编号）
    *    __game.debug.setDate(7, 1)            → 跳到 7 月 1 日（测旅者窗口）
    *  注意：这只是测试后门，正式玩法不从这里走；addCoins 只给验收记账用 */
   readonly debug = {
@@ -214,6 +230,7 @@ export class Game {
         slot: this.slot,
         hotbar: this.inventory?.hotbar.map((s) => (s ? { id: s.id, n: s.count } : null)) ?? [],
         creative: this.inventory?.infinite ?? false,
+        view: this.viewMode,
         traveler: this.travelerSys?.debugInfo() ?? null,
         tnt: this.tntGame?.debugState() ?? null,
       };
@@ -254,14 +271,17 @@ export class Game {
     openComputer: (x: number, y: number, z: number): void => { this.tntGame?.open(x, y, z); },
     /** TNT 小游戏局内状态（没开机返回 null） */
     tnt: () => this.tntGame?.debugState() ?? null,
+    /** 当前开着哪台电脑（0 = 没开）、账号级历史最高、每台电脑各存了什么植物大战僵尸进度 */
+    computers: (): Record<string, unknown> => this.saves.computers(),
     /** TNT 测试专用：把小人摆到某一列 / 快进 n 秒 */
     tntMove: (col: number): void => this.tntGame?.debugMove(col),
     tntSkip: (seconds: number): void => this.tntGame?.debugSkip(seconds),
-    /** 植物大战僵尸测试专用：读状态 / 开第 i 关 / 种植物 / 送麦粒 / 快进 */
+    /** 植物大战僵尸测试专用：读状态 / 开第 i 关（可指定带哪些卡） / 种植物 / 送麦粒 / 快进 */
     pvz: () => this.pvz?.debugState() ?? null,
-    pvzStart: (i: number): void => this.pvz?.debugStart(i),
+    pvzStart: (i: number, picked?: string[]): void => this.pvz?.debugStart(i, picked),
     pvzPlant: (k: string, r: number, c: number): string | null => this.pvz?.debugPlant(k, r, c) ?? null,
     pvzSun: (n: number): void => this.pvz?.debugSun(n),
+    pvzGems: (n: number): void => this.pvz?.debugGems(n), // 翡翠之城：加/扣翡翠之石
     pvzSkip: (s: number): void => this.pvz?.debugSkip(s),
     /** 活体动物清单（测猫保底/繁殖用） */
     mobs: (): { kind: string; x: number; z: number }[] =>
@@ -272,6 +292,8 @@ export class Game {
     addCoins: (n: number): void => this.addCoins(n),
     /** 立即写存档 */
     save: (): void => this.saveNow(),
+    /** 切换第三/第一视角 */
+    toggleView: (): void => this.toggleView(),
   };
 
   constructor(container: HTMLElement) {
@@ -307,22 +329,24 @@ export class Game {
         if (r.died) this.respawn();
       },
       () => this.book.hasMore(),
-      // 小战士砍死了怪：暴击/秒杀的时候喊一嗓子
-      (warrior, tag) => this.hud?.showMessage(
-        tag ? `小战士${tag}！` : `${WARRIOR_TIER_NAMES[warrior.tier]}小战士干掉了一只怪`, 1.5,
-      ),
       // 河豚扎人：掉血 + 提示
       (dmg) => {
         const r = hurtPlayer(this.health!, dmg);
         if (r.hurt) this.hud!.showMessage('河豚扎到你啦！', 0.8);
         if (r.died) this.respawn();
       },
-      // 小战士打死的怪：战利品直接进主人背包（手册直接学会），装不下的掉在脚边
-      (loot) => {
+      // 苦力怕爆炸：方块已经在 Mobs 里炸没，这里结算玩家伤害（5×5×5 范围内扣 10 点）
+      (x, y, z) => {
         const b = this.body;
         if (!b) return;
-        const msg = this.pickup?.gainAll(loot, (id, rest) => this.dropAt(id, rest, b.x, b.y, b.z));
-        if (msg) this.hud?.showMessage(msg, 3);
+        const hit = Math.abs(b.x - x) <= CREEPER.BLAST_RADIUS + 0.5
+          && Math.abs(b.z - z) <= CREEPER.BLAST_RADIUS + 0.5
+          && Math.abs(b.y + 0.9 - y) <= CREEPER.BLAST_RADIUS + 0.5;
+        this.hud?.showMessage('苦力怕爆炸了！', 1.5);
+        if (!hit) return;
+        const r = hurtPlayer(this.health!, CREEPER.DAMAGE);
+        if (r.hurt) this.hud?.showMessage(`被炸到了！-${CREEPER.DAMAGE} 点血`, 1.5);
+        if (r.died) this.respawn();
       },
     );
     this.vehicles = new Vehicles(this.renderer.scene, this.mobs);
@@ -360,13 +384,6 @@ export class Game {
       world: () => this.world, mobs: () => this.mobs, inventory: () => this.inventory,
       hud: () => this.hud, slot: () => this.slot,
     });
-    this.summons = new SummonsSystem({
-      mobs: () => this.mobs, inventory: () => this.inventory, hud: () => this.hud, slot: () => this.slot,
-      freeSpot: (x, y, z) => this.survival!.freeSpot(x, y, z),
-      scene: () => this.scene, spawn: () => this.spawn, saveSlot: () => this.saveSlot,
-      islandSave: () => this.islandSave, setIslandSave: (s) => { this.islandSave = s; },
-      saveNow: () => this.saveNow(),
-    });
     this.travelerSys = new TravelerSystem(this.atlas, {
       scene: this.renderer.scene, world: () => this.world, book: this.book, coins: () => this.coins,
       addCoins: (n) => this.addCoins(n), inventory: () => this.inventory, hud: () => this.hud,
@@ -379,7 +396,7 @@ export class Game {
       inventory: () => this.inventory, health: () => this.health, hunger: () => this.hunger,
       appearance: () => this.appearance, book: () => this.book, mobs: () => this.mobs,
       vehicles: () => this.vehicles, challenge: () => this.challenge, world: () => this.world,
-      scene3d: () => this.renderer.scene, drops: () => this.drops, day: () => this.day,
+      fires: () => this.fires, scene3d: () => this.renderer.scene, drops: () => this.drops, day: () => this.day,
       paused: () => this.paused, slot: () => this.slot, islandType: () => this.islandType,
       spawn: () => this.spawn, setSpawn: (p) => { this.spawn = p; }, setIslandType: (t) => { this.islandType = t; },
       coins: () => this.coins, setCoins: (v) => { this.coins = v; },
@@ -414,7 +431,7 @@ export class Game {
   }
 
   async start(): Promise<void> {
-    await runMenuFlow((mode, save, zombieAttack, slot, toHall, tutorial) => this.begin(mode, save, zombieAttack, slot, toHall, tutorial));
+    await runMenuFlow((mode, save, slot, toHall, tutorial) => this.begin(mode, save, slot, toHall, tutorial));
     const who = await probeAuth();
     this.playerName = (who !== 'off' && who.name) ? who.name : '';
     // 老档没记过形象就按账号名固定挑一个（同一个名字每次进来都是同一个样子），随即写进档
@@ -487,11 +504,13 @@ export class Game {
     requestAnimationFrame(loop);
   }
 
-  private begin(mode: GameMode, save: SaveData | undefined, zombieAttack: boolean, slot: number, toHall = false, tutorial = false): void {
+  private begin(mode: GameMode, save: SaveData | undefined, slot: number, toHall = false, tutorial = false): void {
     this.fires.clear(); this.saveSlot = slot;
     this.everCreative = Boolean(mode === 'creative' || save?.everCreative || save?.mode === 'creative');
     this.appearance.load(save);
-    this.mobs.zombieAttack = zombieAttack; this.mobs.zombieSpawn = zombieAttack;
+    this.viewMode = 'third'; // 开局默认第三人称
+    this.viewYaw = null; // 相机朝向在首帧按玩家当前朝向锁定，之后固定不随转身转
+    this.rebuildSelfModel();
     this.hunger = new Hunger(mode); this.health = new Health(mode, () => this.hunger!.respawn());
     this.health.damageBlocker = (amount) => this.trapSys.shieldBlock(amount); // 菖蒲护盾：50% 免 1 点伤害
     this.inventory = new Inventory(mode);
@@ -558,6 +577,7 @@ export class Game {
       onEnd: (result) => this.router.leaveArena(result),
     });
     this.container = new ContainerPanel(this.inventory, this.atlas);
+    this.container.onNotice = (text) => this.hud?.showMessage(text, 2.5);
     this.dyePanel = new DyePanel(this.inventory, (t) => this.hud!.showMessage(t));
     this.hallMenu = new HallMenu({
       onRandom: () => this.router.pickRandomIsland(),
@@ -598,36 +618,49 @@ export class Game {
       send: (d) => this.net?.sendVisitTnt(d) ?? false,
       addCoins: (n) => this.addCoins(n),
       toast: (text) => this.hud?.showMessage(text, 2.5),
-      onPickPvz: () => this.pvz!.open(),
+      onPickPvz: (comp) => this.openPvzOn(comp),
     });
-    // 植物大战僵尸：通关进度进存档（SaveController 台账），解锁靠关卡奖励表
+    // 植物大战僵尸：通关进度进存档（SaveController 台账；2026-12-13 起每台电脑各存各的，见 openPvzOn），解锁靠关卡奖励表
     this.pvz = new PvzPanel({
       progress: () => this.saves.pvzLevel,
       alienProgress: () => this.saves.pvzAlien,
       wildProgress: () => this.saves.pvzWild,
       londonProgress: () => this.saves.pvzLondon,
       xianProgress: () => this.saves.pvzXian,
+      jadeProgress: () => this.saves.pvzJade,
       sun: () => this.saves.pvzSun,
       spendSun: (n) => { if (this.saves.pvzSun < n) return false; this.saves.pvzSun -= n; return true; },
       unlocks: () => this.saves.pvzUnlocks as PvzPlantKind[],
       onClaim: (k) => { this.saves.pvzUnlocks = [...this.saves.pvzUnlocks, k]; this.saveNow(); },
-      onWin: (i, name) => {
+      // 上一局带上的植物阵容：下一关选卡页默认照它带（2026-12-13 用户定），开始战斗时记下来
+      lastPick: () => this.saves.pvzPick as PvzPlantKind[],
+      onPick: (k) => { this.saves.pvzPick = [...k]; this.saveNow(); },
+      // 账号级：这一关的通关奖励这个玩家领过没有（换一台电脑也不重置）
+      rewardClaimed: (i) => { const { world, done } = levelProgress(i); return this.saves.pvzRewardClaimed(world, done); },
+      onWin: (i, text, firstClear) => { // text = 结算那一行字，和面板上写的是同一句；firstClear = 这次能领通关奖励（这台电脑上第一次通关，而且这个玩家以前没领过）
         const lv = PVZ_LEVELS[i];
-        // 各世界第一关的下标：和选关/卡片用的是同一组常量，关卡表一挪也不会对不上
-        const base = lv.alien ? PVZ_ALIEN_FROM : lv.wild ? PVZ_WILD_FROM : lv.london ? PVZ_LONDON_FROM : lv.xian ? PVZ_XIAN_FROM : 0;
-        const done = i - base + 1;
-        const progKey = lv.alien ? 'pvzAlien' : lv.wild ? 'pvzWild' : lv.london ? 'pvzLondon' : lv.xian ? 'pvzXian' : 'pvzLevel';
-        const saves = this.saves as unknown as Record<string, number>;
-        saves[progKey] = Math.max(saves[progKey] ?? 0, done);
-        // 阳光罐：每过一关攒阳光，BOSS 关多给；攒够了就能在选关界面领通用植物
+        // 进度记在当前这台电脑上，只增不减；账号级的「历史最高」跟着涨，通关奖励以后就按它判断领没领过
+        const { world, done } = levelProgress(i);
+        this.saves.pvzWin(world, done);
+        // 阳光罐：每过一关攒阳光，BOSS 关多给；攒够了就能在选关界面领通用植物（重打照给——这不是通关奖励）。阳光罐是这台电脑自己的
         this.saves.pvzSun += lv.boss ? 50 : 20;
-        if (lv.boss) { // 有 BOSS 的只剩原版/外星/狂野（伦敦、西安 2026-12-05 起没有 BOSS 关，各自的 BOSS 奖励随之取消）
-          const coins = lv.alien ? 100 : lv.wild ? 30 : 55; // 外星100/狂野30/原版55
+        // 通关奖励（岛币 + 无尽方块）每个玩家每关只发一次：重打已经通关过的 BOSS 关不再给，换一台新电脑打也不重发（2026-12-13 用户定：
+        // 领取奖励以后，再通这一关也不能再得到奖励）。有 BOSS 的是原版/外星/狂野/翡翠之城（伦敦、西安 2026-12-05 起
+        // 没有 BOSS 关，各自的 BOSS 奖励随之取消）。翡翠之城打通（2026-12-13 用户定）：99 岛币 + 1 个无尽方块 + 5 个茶叶
+        if (lv.boss && firstClear) {
+          const coins = pvzBossCoins(lv); // 外星100/狂野30/原版55/翡翠之城99
+          const tea = lv.jade ? JADE_BOSS_TEA : 0;
           this.addCoins(coins);
-          this.inventory?.add(ENDLESS_BLOCK, 1);
-          this.hud?.showMessage(`通关奖励：${coins} 岛币 + 无尽方块！`, 4);
+          // 东西进背包，装不下的掉在脚边：这奖励只能领一次，背包满了也不能悄悄丢掉
+          const inv = this.inventory, b = this.body;
+          const full = inv && (inv.roomFor(ENDLESS_BLOCK) < 1 || inv.roomFor(TEA_LEAF) < tea) ? '（背包满了，装不下的掉在脚边）' : '';
+          this.pickup?.gainAll(
+            tea ? [[ENDLESS_BLOCK, 1], [TEA_LEAF, tea]] : [[ENDLESS_BLOCK, 1]],
+            (id, n) => { if (b) this.dropAt(id, n, b.x, b.y, b.z); },
+          );
+          this.hud?.showMessage(`通关奖励：${coins} 岛币 + 无尽方块${tea ? ` + 茶叶×${tea}` : ''}！${full}`, 4);
         } else {
-          this.hud?.showMessage(name ? `解锁新植物：${name}！` : '冒险模式全部通关！', 4);
+          this.hud?.showMessage(text, 4); // 没通关奖励的关，或者 BOSS 关的重打：主界面提示和结算画面同一句
         }
         this.saveNow();
       },
@@ -667,6 +700,7 @@ export class Game {
       parkTank: (hit) => this.vehicles.parkTank(this.world, hit, this.body!.yaw),
       buildChallenge: (hit) => this.challenge.build(this.world, hit, this.body!, this.hud!),
       useChallengeDoor: (x, y, z) => this.challenge.useDoor(x, y, z, this.body!, this.inventory!, this.hud!),
+      takeChallengeHouse: (x, y, z, msg) => this.challenge.dismantle(this.world, x, y, z, this.hud!, msg),
       setBedSpawn: (x, y, z) => this.survival!.setBedSpawn(x, y, z),
       bookFull: () => this.book.hasAllNormal(),
       islandFruit: () => ISLAND_TYPES[this.scene === 'visit' && this.visitIslandType ? this.visitIslandType : this.islandType].fruitId,
@@ -678,8 +712,6 @@ export class Game {
       openArena: () => this.openArena(),
       openTrapPicker: (hit) => this.trapSys.openTrapPicker(hit),
       launchFirework: (x, y, z) => this.fireworks?.burst(x, y, z),
-      summonWarrior: (eggId, x, y, z) => this.summons.summonWarrior(eggId, x, y, z),
-      summonArcher: (bowId, x, y, z) => this.summons.summonArcher(bowId, x, y, z),
       openComputer: (x, y, z) => this.tntGame?.open(x, y, z),
       body: () => this.body!,
       onEvent: (n) => this.tutorial.mark(n as TutorialStep),
@@ -725,8 +757,6 @@ export class Game {
       this.touch = new TouchControls(this.controller);
       // 生存模式下「降」是废键（descend 只在飞行时生效），不占地方
       this.touch.setFlying(this.body!.flying);
-      // 僵尸攻击关了，「尸」生成开关也不能调：藏掉
-      this.touch.setZombieSpawnVisible(this.mobs.zombieAttack);
     } else {
       // PC：鼠标视角。第一次必须点一下画面才锁得住（浏览器只在用户手势里允许 requestPointerLock）
       this.mouseLook = new MouseLook(this.renderer.canvas);
@@ -744,8 +774,6 @@ export class Game {
   private onNewDay(): void {
     this.hud?.setDate(dateLabel(this.day.date));
     this.economy.refreshMarketForNewDay();
-    // 召唤物刷新替换（2026-10-29 设定：小战士/弓箭手一直存在，第二天原样重刷——血量回满、回到重生点）
-    this.summons.refreshDaily();
     // 翻到周一：上周没卖的白萝卜全烂掉（早上烂完，今天才能买新萝卜）
     if (isMonday(this.day.date) && this.inventory) {
       const rotten = this.inventory.removeAll(WHITE_RADISH);
@@ -761,7 +789,26 @@ export class Game {
   private swapCharacter(): void {
     this.appearance.swap();
     this.persistCharacter();
+    this.rebuildSelfModel();
     this.hud?.showMessage(`换成了${CHARACTER_NAMES[this.appearance.character]}`, 1.5);
+  }
+
+  /** 重建第三视角里自己的小人（换人物形象/开局时调） */
+  private rebuildSelfModel(): void {
+    if (this.selfModel) {
+      this.renderer.scene.remove(this.selfModel.group);
+      this.selfModel.dispose();
+    }
+    this.selfModel = createCharacter(this.appearance.character);
+    this.selfModel.group.visible = this.viewMode === 'third';
+    this.renderer.scene.add(this.selfModel.group);
+  }
+
+  /** 切换第三视角（玩家正面，看得到整个人）/ 第一视角 */
+  private toggleView(): void {
+    this.viewMode = this.viewMode === 'third' ? 'first' : 'third';
+    if (this.selfModel) this.selfModel.group.visible = this.viewMode === 'third';
+    this.hud?.showMessage(this.viewMode === 'third' ? '第三视角（固定机位）' : '第一视角', 1.5);
   }
 
   /** 只改人物形象也要落盘：在自己岛上就整档存，在大厅/副本岛就只把人物字段写回本岛存档——
@@ -790,10 +837,8 @@ export class Game {
     this.drops.length = 0; this.potions.update(100, this.world);
     for (const t of this.vehicles.tanks) this.renderer.scene.remove(t.group);
     this.vehicles.tanks.length = 0; this.vehicles.riding = null;
-    for (const w of this.mobs.warriors) this.renderer.scene.remove(w.group);
-    this.mobs.warriors.length = 0;   // 小战士跟着存档走，回本岛时由 applySave 重新放出来
-    for (const a of this.mobs.archers) { a.dispose(); this.renderer.scene.remove(a.group); }
-    this.mobs.archers.length = 0;    // 弓箭手哨兵同样只认本岛档：换场景就收，回岛重新放出来
+    for (const c of this.mobs.creepers) this.renderer.scene.remove(c.group);
+    this.mobs.creepers.length = 0;
     for (const f of this.mobs.fish) this.renderer.scene.remove(f.group);
     this.mobs.fish.length = 0;       // 鱼不存档：回岛/串门之后海里重新刷
     this.fires.clear(); this.challenge = this.createChallenge();
@@ -838,6 +883,18 @@ export class Game {
   }
 
   private dropAt(id: number, n: number, x: number, y: number, z: number): void { spawnDrop({ scene: this.renderer.scene, drops: this.drops }, id, n, x, y + 0.5, z); }
+  /** 电脑开机菜单里选了「植物大战僵尸」：先切到这台电脑的存档，再开面板（2026-12-13 用户定：一台电脑一份存档，
+   *  新造的电脑打开是全新的）。电脑编号记在方块那格的 meta 里：没开过机的电脑还没有编号，第一次开机领一个新的；
+   *  玩家更新后打开的第一台电脑把账号级的旧进度认领走，之后的都是全新的。
+   *  只在自己的岛上能玩：别人电脑上的存档是别人的，访客改不了（以前访客能玩，赢了不存进度却照发 BOSS 奖励，能反复刷） */
+  private openPvzOn(c: { x: number; y: number; z: number }): void {
+    if (this.scene !== 'island') { this.hud?.showMessage('植物大战僵尸只能在自己的岛上、用自己的电脑玩', 3); return; }
+    let serial = this.world.getMeta(c.x, c.y, c.z);
+    if (!serial) { serial = this.saves.newComputer(); this.world.setMeta(c.x, c.y, c.z, serial); }
+    const kind = this.saves.useComputer(serial);
+    this.saveNow(); // 编号和这份存档的归属马上落盘，免得刚开机就刷新，这台电脑又变成新的
+    this.pvz!.open(kind === 'fresh' ? '这是一台新电脑，进度从零开始' : kind === 'legacy' ? '这台电脑继承了你以前的进度' : undefined);
+  }
   /** 存档统一走存档控制器（自动存/手动存/场景切换前存全在这条路上） */
   private saveNow(): void { this.saves.saveNow(); }
   private quitToMenu(): void { this.saveNow(); location.reload(); }
@@ -848,7 +905,6 @@ export class Game {
     const body = this.body!;
     this.survival!.wakeUp(body, this.spawn); this.vehicles.riding?.setPose(body.x, body.y, body.z, body.yaw);
     body.fellFrom = body.y; this.hud!.showMessage('嗖——回到重生点！');
-    this.summons.archersGoHome(); // 弓箭手哨兵不跟传送，但会把岗位挪到重生点，自己走过去
   }
   private respawn(): void {
     // 极限挑战里死掉：算这场失败，结算后送回大厅（不走本岛的死亡重生）
@@ -874,10 +930,34 @@ export class Game {
     body.swayT = body.swayPhase = body.breathT = body.swampId = 0;
     this.health!.respawn();
     this.hud!.showMessage(keptRiding ? '你死了！背包满了，坦克还驮着你' : wasRiding ? '你死了！坦克收回背包了' : '你死了！已重生');
-    this.summons.archersGoHome();
   }
-  private renderFrame(body: PlayerBody): void {
-    this.renderer.updateCamera(body.x, body.y + PLAYER.EYE, body.z, body.yaw + cameraYawSway(body.swayT, body.swayPhase), body.pitch, cameraFallRoll(body.skateFallT));
+  private renderFrame(body: PlayerBody, dt = 0): void {
+    const roll = cameraFallRoll(body.skateFallT);
+    if (this.viewMode === 'third' && this.selfModel) {
+      // 第三视角：相机角度固定在开局正面方向（锁定后不随玩家转身转），玩家转身只转模型
+      // 于是镜头里能看到玩家转成侧面/背面；相机位置跟着玩家平移，不会让人出画面
+      this.selfModel.group.visible = true;
+      this.selfModel.group.position.set(body.x, body.y, body.z);
+      this.selfModel.group.rotation.y = body.yaw; // 模型正面朝 -z，跟玩家实际朝向一致，转身照常转
+      this.selfModel.update(dt);
+      if (this.viewYaw === null) this.viewYaw = body.yaw; // 首帧锁定相机朝向：展示玩家正面
+      const fx = -Math.sin(this.viewYaw), fz = -Math.cos(this.viewYaw);
+      const tx = body.x, ty = body.y + 1.0, tz = body.z;
+      const camY = body.y + 1.35;
+      let dist = 3.6;
+      // 相机撞墙就拉近，别钻进方块里
+      for (let d = 0.6; d <= dist; d += 0.25) {
+        const bx = Math.floor(tx + fx * d), bz = Math.floor(tz + fz * d);
+        if (isSolid(this.world.getBlock(bx, Math.floor(camY), bz)) || isSolid(this.world.getBlock(bx, Math.floor(body.y + 0.9), bz))) {
+          dist = Math.max(0.35, d - 0.35);
+          break;
+        }
+      }
+      this.renderer.updateCameraLookAt(tx + fx * dist, camY, tz + fz * dist, tx, ty, tz, roll);
+    } else {
+      if (this.selfModel) this.selfModel.group.visible = false;
+      this.renderer.updateCamera(body.x, body.y + PLAYER.EYE, body.z, body.yaw + cameraYawSway(body.swayT, body.swayPhase), body.pitch, roll);
+    }
     this.renderer.render(); this.controller.endFrame();
   }
   private tick(dt: number): void {
@@ -888,7 +968,7 @@ export class Game {
     const body = this.body!, health = this.health!, hud = this.hud!, panel = this.panel!;
     // 面板/暂停时必须解锁鼠标，不然指针被锁着，界面上的按钮根本点不到
     if (this.panels.busy || this.paused) { this.mouseLook?.exit(); this.touch?.cancelLook(); }
-    if (this.panels.handleFrame(dt, this.controller)) { this.renderFrame(body); return; }
+    if (this.panels.handleFrame(dt, this.controller)) { this.renderFrame(body, dt); return; }
     if (this.controller.take('pause')) { this.paused = !this.paused; hud.setPaused(this.paused); }
     if (this.paused && this.controller.take('quit')) this.quitToMenu();
     if (!this.paused && this.controller.take('inventory')) { panel.open(); this.tutorial.mark('inventory'); }
@@ -920,24 +1000,19 @@ export class Game {
       // 站在旅者旁边按 M 对话（系统内部先把 door 键吃掉，免得同时触发方块的"使用"）
       this.travelerSys.tryTalk();
       this.survival!.toggleHungerKey();
-      if (this.controller.take('toggleZombieSpawn')) {
-        if (!this.mobs.zombieAttack) {
-          this.mobs.zombieSpawn = false;
-          hud.showMessage('僵尸攻击关着，僵尸不会生成，开也没用');
-        } else {
-          this.mobs.zombieSpawn = !this.mobs.zombieSpawn;
-          hud.showMessage(this.mobs.zombieSpawn ? '僵尸生成已开启' : '僵尸生成已关闭，已有僵尸不会消失');
-        }
-      }
+      if (this.controller.take('toggleView')) this.toggleView();
       if (this.controller.take('respawn')) this.goHome();
       this.day.update(dt, this.renderer); this.worldCycles.update(dt, this.world);
-      // 夜视（吃夜光蓝菇）：把世界临时提到大白天亮度，效果过后自动回到昼夜
       // 夜视（吃夜光蓝菇）与 CS 开枪都把世界临时提到大白天亮度，效果过后自动回到昼夜
-      this.renderer.setDaylight(this.health!.isNightVision || this.csLocal.lightT > 0 ? 1 : this.day.daylight());
+      const vision = this.health!.isNightVision || this.csLocal.lightT > 0;
+      this.renderer.setDaylight(vision ? 1 : this.day.daylight());
+      // 局部天光：封闭洞穴/无窗室内完全没光（角色、怪物也一起黑），有窗/洞口按距离透一点光
+      this.renderer.setLocalLight(vision ? 1 : this.world.skyLightAt(body.x, body.y + PLAYER.EYE, body.z) / 15);
       this.world.tickSpores(dt, (x, y, z, plantId) => {
         const mushroom = PLANT_TO_MUSHROOM[plantId];
         if (mushroom) this.world.setBlock(x, y, z, mushroom);
       });
+      this.world.tickTea(dt);
       body.driving = this.vehicles!.riding !== null; body.skating = wearingSkates(this.inventory!.armor);
       body.glassBag = this.inventory!.armor[WAISTBAG_SLOT]?.id === BAG_GLASS;
       // 视角要在算物理前加进朝向，移动方向才跟视线一致：PC 走鼠标，手机走视角板
@@ -952,6 +1027,10 @@ export class Game {
       }
       const skateMessage = this.skates.update(body, this.inventory!.armor, dt, pev.horizontalDistance > 0);
       if (skateMessage) hud.showMessage(skateMessage, 1.5);
+      // 火先烧这一帧（蔓延/烧完），再判定玩家踩没踩火、按红火/灵火不同节奏扣血
+      this.fires.update(dt, this.world);
+      const onFire = this.fires.fireAt(body.x, body.y, body.z);
+      body.fireId = onFire === 'blue' ? 2 : onFire === 'red' ? 1 : 0;
       const hev = health.update(dt, body, pev.fallDistance);
       if (hev.hurt) hud.showMessage('哎呀！', 0.6);
       if (hev.died) this.respawn();
@@ -983,7 +1062,7 @@ export class Game {
         || (!riding && this.potions.handleInput(this.controller, this.inventory!, this.slot, body, hud, hit, this.highlight));
       if (!potionHandled && !riding && mob && mob.dist <= blockDist) {
         this.highlight.visible = false; this.playerActions!.cancelMining(); hud.setProgress(0);
-        this.combat!.update(mob, body, dt, (sheep) => this.survival!.useSheep(sheep), (animal) => this.survival!.useAnimalRope(animal));
+        this.combat!.update(mob, body, dt, (a) => this.survival!.useAnimal(a), (animal) => this.survival!.useAnimalRope(animal));
       } else if (!potionHandled) {
         if (hit) { this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); this.highlight.visible = true; }
         else this.highlight.visible = false;
@@ -1010,7 +1089,7 @@ export class Game {
         // 虚空里 mobs 只更新已有的怪（spawn 的地面探测在虚空全落空，不会乱刷）
         this.mobs.update(dt, body.x, body.y, body.z, this.scene === 'island' && this.day.time >= DAY.NIGHT_FROM, this.day.time);
       }
-      this.potions.update(dt, this.world); this.knife!.update(dt, this.world); this.fires.update(dt);
+      this.potions.update(dt, this.world); this.knife!.update(dt, this.world);
       this.fishing.update(dt, body);
       this.fireworks!.update(dt);
       if (this.scene === 'cs') this.csLocal.tick(dt, body);
@@ -1030,7 +1109,7 @@ export class Game {
       hud.refreshHotbar(this.inventory!, this.slot);
       hud.update(dt, health.hp, health.oxygen, this.hunger!.value);
     }
-    this.renderFrame(body);
+    this.renderFrame(body, dt);
   }
 }
 

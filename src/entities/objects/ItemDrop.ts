@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { ANIMAL } from '../../config';
-import { BLOCKS, BLOOD_MEAT, COBBLE_SHARD, COAL_FIRESTARTER, DIY_MANUAL, DYE_BLOOD, HYDROGEN_FIRESTARTER, MANG_FIRESTARTER, SOUL_FIRESTARTER, STAR_FIRESTARTER, STAR_SHARD } from '../../world/blocks/Block';
+import { BLOCKS, BLOOD_MEAT, COBBLE_SHARD, COAL_FIRESTARTER, DIY_MANUAL, DYE_BLOOD, HYDROGEN_FIRESTARTER, LAVA_BUCKET, MANG_FIRESTARTER, SOUL_FIRESTARTER, STAR_FIRESTARTER, STAR_SHARD } from '../../world/blocks/Block';
 import { World } from '../../world/World';
 import { PlayerBody } from '../../player/motion/Physics';
 
@@ -19,6 +19,8 @@ export class ItemDrop {
   age = 0;
   /** 被背包拒收后的躲避时间（秒）：这几秒不往玩家身上飞，免得站在原地被提示刷屏 */
   refuseT = 0;
+  /** 电脑编号（只有电脑有）：掉在地上的那台还是这一台，捡起来、存读档后它上面的存档还在 */
+  pc?: number;
   private spin = Math.random() * Math.PI * 2;
 
   constructor(public itemId: number, public count: number, x: number, y: number, z: number) {
@@ -157,6 +159,13 @@ function guessColor(id: number): number {
     404: 0x4a4a55, // 电脑：金属壳
     405: 0xc85a1a, // 无尽方块：彩虹纹里的橙心
     406: 0x8a4ae8, // 无尽之剑：彩虹刃取紫
+    // 茶一族（2026-12-13）
+    407: 0x4e9e3c, // 茶草：叶身绿
+    408: 0x4e9e3c, // 茶叶：叶身绿
+    409: 0x849436, // 干茶草方块：干茶橄榄绿
+    410: 0x8fae2e, // 茶：黄绿茶汤
+    // 岩浆桶（2026-12-13 从 360 改号到 412；岩浆本身挖不下来、不掉落，不用配色）
+    [LAVA_BUCKET]: 0xe0581e, // 岩浆桶：橙红
   };
   return colors[id] ?? 0xcccccc;
 }

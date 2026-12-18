@@ -2,12 +2,15 @@
 
 import { CHUNK } from '../config';
 import { AIR } from './blocks/Block';
+import type { CavePlan } from './terrain/caves';
 
 export class Chunk {
   readonly cx: number;
   readonly cz: number;
   /** 一格两个字节，存方块 ID（果树树叶/树苗等新方块 ID 已超过 255，一字节存不下） */
   readonly data = new Uint16Array(CHUNK.SIZE * CHUNK.HEIGHT * CHUNK.SIZE);
+  /** 这个区块里生成的洞穴（没有就是 null）：World 在玩家走近时把洞里的怪放出来 */
+  cave: CavePlan | null = null;
   /** 内容变过 → 需要重新生成网格 */
   dirty = true;
 

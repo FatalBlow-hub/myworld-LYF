@@ -23,7 +23,7 @@ const KEY_GROUPS: { name: string; actions: Action[] }[] = [
   },
   {
     name: '⚙️ 功能控制',
-    actions: ['save', 'respawn', 'book', 'settings', 'pause', 'quit', 'hall', 'board', 'mail', 'give', 'chat', 'toggleHunger', 'toggleZombieSpawn'],
+    actions: ['save', 'respawn', 'book', 'settings', 'pause', 'quit', 'hall', 'board', 'mail', 'give', 'chat', 'toggleHunger', 'toggleView'],
   },
 ];
 

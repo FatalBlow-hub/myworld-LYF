@@ -4,6 +4,7 @@ import { SAVE } from '../../config';
 import { World } from '../../world/World';
 import { Mobs } from '../../entities/mobs/Mobs';
 import { ItemDrop } from '../../entities/objects/ItemDrop';
+import { FireSystem } from '../../entities/objects/Fire';
 import { RecipeBook } from '../../ui/panels/RecipeBook';
 import { Vehicles } from '../scenes/Vehicles';
 import { Challenge } from '../scenes/Challenge';
@@ -14,7 +15,9 @@ import { Inventory } from '../../player/Inventory';
 import { PlayerBody } from '../../player/motion/Physics';
 import { Appearance } from '../Appearance';
 import { SaveData, applySave, buildSave, readSave, writeSave } from '../Save';
+import { PcSaves } from './PcSaves';
 import type { IslandType } from '../../config';
+import type { PcOpenKind, PcWorld } from './PcSaves';
 import type { DayCycle } from '../loops/DayCycle';
 import type { SceneMode } from '../Game';
 import type { ShopQuota } from '../../world/economy/shopLimits';
@@ -35,6 +38,7 @@ interface SaveCtx {
   vehicles: () => Vehicles;
   challenge: () => Challenge;
   world: () => World;
+  fires: () => FireSystem;
   scene3d: () => import('three').Scene;
   drops: () => ItemDrop[];
   day: () => DayCycle;
@@ -59,13 +63,9 @@ export class SaveController {
   private islandSaveValue: SaveData | null = null;
   private saveTimer = SAVE.EVERY;
   private everCreativeValue = false;
-  private pvzLevelValue = 0; // 植物大战僵尸主线通关进度（跟着存档走）
-  private pvzAlienValue = 0; // 外星来客通关数
-  private pvzWildValue = 0;  // 狂野世界通关数
-  private pvzLondonValue = 0; // 伦敦世界通关数
-  private pvzXianValue = 0;   // 西安世界通关数
-  private pvzSunValue = 0;    // 通用植物阳光罐余额
-  private pvzUnlocksValue: string[] = []; // 已领取的通用植物 kind
+  /** 植物大战僵尸的进度：每台电脑一份（2026-12-13 用户定：一台电脑一份存档，新造的电脑打开是全新的）。
+   *  下面 pvz* 的读写都落在「当前开着的那台电脑」上；没开电脑时落在账号级的旧进度上 */
+  private pc = new PcSaves();
 
   constructor(private ctx: SaveCtx) {}
 
@@ -76,20 +76,35 @@ export class SaveController {
   set islandSave(v: SaveData | null) { this.islandSaveValue = v; }
   get everCreative(): boolean { return this.everCreativeValue; }
   set everCreative(v: boolean) { this.everCreativeValue = v; }
-  get pvzLevel(): number { return this.pvzLevelValue; }
-  set pvzLevel(v: number) { this.pvzLevelValue = v; }
-  get pvzAlien(): number { return this.pvzAlienValue; }
-  set pvzAlien(v: number) { this.pvzAlienValue = v; }
-  get pvzWild(): number { return this.pvzWildValue; }
-  set pvzWild(v: number) { this.pvzWildValue = v; }
-  get pvzLondon(): number { return this.pvzLondonValue; }
-  set pvzLondon(v: number) { this.pvzLondonValue = v; }
-  get pvzXian(): number { return this.pvzXianValue; }
-  set pvzXian(v: number) { this.pvzXianValue = v; }
-  get pvzSun(): number { return this.pvzSunValue; }
-  set pvzSun(v: number) { this.pvzSunValue = v; }
-  get pvzUnlocks(): string[] { return this.pvzUnlocksValue; }
-  set pvzUnlocks(v: string[]) { this.pvzUnlocksValue = v; }
+  get pvzLevel(): number { return this.pc.num('level'); }
+  set pvzLevel(v: number) { this.pc.setNum('level', v); }
+  get pvzAlien(): number { return this.pc.num('alien'); }
+  set pvzAlien(v: number) { this.pc.setNum('alien', v); }
+  get pvzWild(): number { return this.pc.num('wild'); }
+  set pvzWild(v: number) { this.pc.setNum('wild', v); }
+  get pvzLondon(): number { return this.pc.num('london'); }
+  set pvzLondon(v: number) { this.pc.setNum('london', v); }
+  get pvzXian(): number { return this.pc.num('xian'); }
+  set pvzXian(v: number) { this.pc.setNum('xian', v); }
+  get pvzJade(): number { return this.pc.num('jade'); }
+  set pvzJade(v: number) { this.pc.setNum('jade', v); }
+  get pvzSun(): number { return this.pc.num('sun'); }
+  set pvzSun(v: number) { this.pc.setNum('sun', v); }
+  get pvzUnlocks(): string[] { return this.pc.list('unlocks'); }
+  set pvzUnlocks(v: string[]) { this.pc.setList('unlocks', v); }
+  get pvzPick(): string[] { return this.pc.list('pick'); }
+  set pvzPick(v: string[]) { this.pc.setList('pick', v); }
+
+  /** 开电脑玩植物大战僵尸：切到这台电脑的进度。返回这次是接着上回的（kept）、全新的（fresh）、还是认领了旧进度（legacy） */
+  useComputer(serial: number): PcOpenKind { return this.pc.open(serial); }
+  /** 给一台没开过机的电脑发编号 */
+  newComputer(): number { return this.pc.next(); }
+  /** 通关：这台电脑的进度只增不减。返回这个玩家是不是第一次打通到这一关——通关奖励每个玩家每关只发一次，换电脑也不重置 */
+  pvzWin(world: PcWorld, done: number): boolean { return this.pc.win(world, done); }
+  /** 账号级：这一关的通关奖励这个玩家领过没有 */
+  pvzRewardClaimed(world: PcWorld, done: number): boolean { return this.pc.cleared(world, done); }
+  /** 测试钩子：当前开着哪台电脑、每台电脑各存了什么 */
+  computers() { return this.pc.debug(); }
 
   /** 每帧自动存档计时（SAVE.EVERY 秒一次；1 键手动存走 Game.saveNow 同一条路） */
   autosave(dt: number): void {
@@ -106,22 +121,23 @@ export class SaveController {
     const inv = this.ctx.inventory()!;
     if (inv.mode === 'creative') this.everCreativeValue = true;
     this.ctx.net()?.setEverCreative(this.everCreativeValue);
+    // 最外层的通关数 = 这个玩家历史最高（只管通关奖励领过没有）；每台电脑自己的进度在 pcs 里
+    const pc = this.pc.snapshot();
     const data = buildSave({
       mode: inv.mode, everCreative: this.everCreativeValue, islandType: this.ctx.islandType(),
       character: this.ctx.appearance().character, skins: this.ctx.appearance().owned, spawn: this.ctx.spawn(), body: this.ctx.body()!,
       coins: this.ctx.coins(),
       health: this.ctx.health()!, hunger: this.ctx.hunger()!, slot: this.ctx.slot(), inv,
-      world: this.ctx.world(), animals: this.ctx.mobs().animals, zombies: this.ctx.mobs().zombies, drops: this.ctx.drops(),
+      world: this.ctx.world(), fires: this.ctx.fires(), animals: this.ctx.mobs().animals, zombies: this.ctx.mobs().zombies, drops: this.ctx.drops(),
       tanks: this.ctx.vehicles().tanks, challenge: this.ctx.challenge(), learned: this.ctx.book().learnedIds(),
-      warriors: this.ctx.mobs().warriors, archers: this.ctx.mobs().archers,
+      creepers: this.ctx.mobs().creepers,
       golden: { learned: this.ctx.book().goldenLearnedIds(), tasks: this.ctx.book().goldenTaskIds(), waterUses: this.ctx.book().goldenWaterUseCount() },
       paused: this.ctx.paused(), dayTime: this.ctx.day().time, date: this.ctx.day().date,
       shopQuota: this.ctx.quota(),
       blackMarket: this.ctx.market(),
-      zombieAttack: this.ctx.mobs().zombieAttack, zombieSpawn: this.ctx.mobs().zombieSpawn,
-      pvzLevel: this.pvzLevelValue, pvzAlien: this.pvzAlienValue, pvzWild: this.pvzWildValue,
-      pvzLondon: this.pvzLondonValue, pvzXian: this.pvzXianValue,
-      pvzSun: this.pvzSunValue, pvzUnlocks: this.pvzUnlocksValue,
+      pvzLevel: pc.best.level, pvzAlien: pc.best.alien, pvzWild: pc.best.wild,
+      pvzLondon: pc.best.london, pvzXian: pc.best.xian, pvzJade: pc.best.jade,
+      pvzSun: pc.sun, pvzUnlocks: pc.unlocks, pvzPick: pc.pick, pcs: pc.pcs,
     });
     this.islandSaveValue = JSON.parse(JSON.stringify(data)) as SaveData;
     writeSave(this.slotValue, data);
@@ -156,22 +172,17 @@ export class SaveController {
   restoreSaveState(save: SaveData) {
     const r = applySave(save, {
       inv: this.ctx.inventory()!, health: this.ctx.health()!, hunger: this.ctx.hunger()!, world: this.ctx.world(),
-      scene: this.ctx.scene3d(), animals: this.ctx.mobs().animals, zombies: this.ctx.mobs().zombies, drops: this.ctx.drops(),
-      tanks: this.ctx.vehicles().tanks, challenge: this.ctx.challenge(), warriors: this.ctx.mobs().warriors, archers: this.ctx.mobs().archers,
+      fires: this.ctx.fires(), scene: this.ctx.scene3d(),
+      animals: this.ctx.mobs().animals, zombies: this.ctx.mobs().zombies, drops: this.ctx.drops(),
+      tanks: this.ctx.vehicles().tanks, challenge: this.ctx.challenge(),
+      creepers: this.ctx.mobs().creepers,
     });
     this.ctx.setSpawn(r.spawn); this.slotValue = r.slot; this.ctx.setIslandType(r.islandType);
     this.ctx.setCoins(r.coins);
     this.ctx.setQuota(r.shopQuota);
     this.ctx.setMarket(r.blackMarket);
     this.everCreativeValue = this.everCreativeValue || r.everCreative || this.ctx.inventory()!.mode === 'creative';
-    this.pvzLevelValue = r.pvz ?? 0;
-    this.pvzAlienValue = r.pvzAlien ?? 0;
-    this.pvzWildValue = r.pvzWild ?? 0;
-    this.pvzLondonValue = r.pvzLondon ?? 0;
-    this.pvzXianValue = r.pvzXian ?? 0;
-    this.pvzSunValue = r.pvzSun ?? 0;
-    this.pvzUnlocksValue = r.pvzUnlocks ?? [];
-    this.ctx.mobs().zombieSpawn = r.zombieSpawn && this.ctx.mobs().zombieAttack; // 攻击关着的存档不许带着僵尸生成回来
+    this.pc.load(save); // 植物大战僵尸：每台电脑的进度和账号级的旧进度认回来，回到「没开电脑」的状态
     this.ctx.book().importLearned(r.learned);
     this.ctx.book().importGoldenState(r.golden?.learned, r.golden?.tasks, r.golden?.waterUses);
     return r;

@@ -4,7 +4,6 @@ import { BLACK_PICKAXE } from '../../world/blocks/black';
 import { BLACK_PICK } from '../../config';
 import { BLOCKS, Slots } from '../../world/blocks/Block';
 import { CHARACTER_NAMES, CharacterKind } from '../../entities/creatures/Character';
-import { BOW_FORM_NAMES, BOW_FORM_OF } from '../../entities/summons/Archer';
 import { DRINK_GOODS, SPECIAL_GOODS, STORE_GOODS, ShopGood, fmtCoins, rollGood } from '../../world/economy/Shop';
 import { consumeQuota, remainingOf, ShopQuota } from '../../world/economy/shopLimits';
 import { blackPriceOf, refreshBlackMarket, BlackMarketState } from '../../world/economy/blackMarket';
@@ -77,7 +76,7 @@ export class EconomySystem {
         id: item,
         price: blackPriceOf(item),
         label: this.blackLabelOf(item),
-        note: item === BLACK_PICKAXE ? '能挖 30 个方块，挖满就坏' : BOW_FORM_OF[item] ? '对地按 M 召唤弓箭手小战士（永久）' : undefined,
+        note: item === BLACK_PICKAXE ? '能挖 30 个方块，挖满就坏' : undefined,
         stock: () => (this.marketValue?.item === item ? 1 : 0),
         afterBuy: () => {
           this.marketValue = this.marketValue ? { day: this.marketValue.day, item: null } : undefined;
@@ -114,11 +113,9 @@ export class EconomySystem {
     );
   }
 
-  /** 黑色售卖机商品一行字：弓要标形态（普通/火/冰），别的直接用方块表名字 */
+  /** 黑色售卖机商品一行字：直接用方块表名字 */
   private blackLabelOf(item: number): string {
-    const form = BOW_FORM_OF[item];
-    if (!form) return BLOCKS[item]?.cn ?? '神秘商品';
-    return `小战士弓（${BOW_FORM_NAMES[form]}）：召唤一名弓箭手小战士守家`;
+    return BLOCKS[item]?.cn ?? '神秘商品';
   }
 
   /** 买皮肤：扣岛币、永久解锁，走和售卖机一样的存档时机（大厅里要回岛才整档写入） */

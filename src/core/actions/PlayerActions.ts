@@ -2,17 +2,15 @@
  *  留在 core 层是因为这些动作会直接开 UI 面板（工作台、染色台），按依赖铁律下层不能反向依赖 ui。 */
 
 import * as THREE from 'three';
-import { BLACK_PICK, ENDLESS_DROP, GOLDEN, HASTE, ISLAND, RUBBER_DROP, SEASON_FOOD, SNOWFLAKE_DROP, STACK_MAX, VisitPerm } from '../../config';
+import { BLACK_PICK, ENDLESS_PICK, GOLDEN, HASTE, ISLAND, PLAYER, RUBBER_DROP, SEASON_FOOD, SNOWFLAKE_DROP, STACK_MAX, VisitPerm } from '../../config';
 import { FireSystem } from '../../entities/objects/Fire';
 import { ItemDrop } from '../../entities/objects/ItemDrop';
-import { BOW_FORM_OF } from '../../entities/summons/Archer';
-import { TIER_OF_EGG } from '../../entities/summons/Warrior';
 import { DropSink, spawnDrop } from '../../entities/objects/drops';
-import { BlockHit, mine, place, placeSeaweed, plantCarrot, plantSeed, pourWater, useDoor } from '../../interact/BlockPicker';
+import { BlockHit, mine, place, placeSeaweed, plantCarrot, plantSeed, plantTea, pourWater, useDoor } from '../../interact/BlockPicker';
 import { scoopBucket } from '../../interact/LiquidBuckets';
 import { Controller } from '../../player/motion/Controller';
 import { Inventory } from '../../player/Inventory';
-import { PlayerBody } from '../../player/motion/Physics';
+import { PlayerBody, collidesAABB } from '../../player/motion/Physics';
 import type { SceneMode } from '../Game';
 import { ContainerPanel } from '../../ui/panels/Container';
 import { DyePanel } from '../../ui/panels/DyePanel';
@@ -20,13 +18,13 @@ import { Hud } from '../../ui/hud/Hud';
 import { Panel } from '../../ui/panels/Panel';
 import { RecipeBook } from '../../ui/panels/RecipeBook';
 import {
-  AIR, ARENA_BOX, BAMBOO, BLACK_PICKAXE, BLOCKS, BOTTLE_WATER, BUCKET, BUY_BOX, CARROT, CHALLENGE_DOOR, CHALLENGE_HOUSE, CHEM_DECOMP, CRAFTING_TABLE,
-  DIRT, DYE_TABLE, DYEABLE_CARPETS, COMPUTER, ENDLESS_BLOCK, FIRESTARTER_IDS, FOOD_TABLE, FRUIT_LEAF_IDS, FRUIT_OF_LEAF, GLASS_BOTTLE, GLASS_BUCKET, GRASS, HYDROGEN, ICE, IRON_NUGGET,
+  AIR, ARENA_BOX, BAMBOO, BLACK_PICKAXE, BLOCKS, BOTTLE_WATER, BUCKET, BUY_BOX, CARROT, CHALLENGE_DOOR, CHALLENGE_HOUSE, CHALLENGE_STONE, CHEM_DECOMP, CRAFTING_TABLE,
+  DIRT, DYE_TABLE, DYEABLE_CARPETS, COMPUTER, ENDLESS_BLOCK, ENDLESS_PICKAXE, FIRESTARTER_IDS, FOOD_TABLE, FRUIT_LEAF_IDS, FRUIT_OF_LEAF, GLASS_BOTTLE, GLASS_BUCKET, GRASS, HYDROGEN, ICE, ICE_CREAM_MACHINE, IRON_NUGGET,
   isSolid, LEAVES, MAPLE_LEAF, MELON_SEED, MELON_STAGE1, PETAL_SAKURA, PUMPKIN_SEED, PUMPKIN_STAGE1, RAW_MEAT, SLOW_NET, WILLOW_LEAVES,
   RICE_GRAIN, RUBBER, SAND, SAPLING_IDS, SEAWEED, SNOW, SNOWFLAKE, SOUL_CHEST, SOUL_FIRESTARTER, SPECIES_BY_SAPLING, STAR_DYE_TABLE, STAR_TABLE, STICK, LIQUID_FILL,
-  TANK, TRAP_BLOCK_IDS, VENDING_BLACK, VENDING_DRINK, VENDING_SPECIAL, VENDING_STORE, VISIT_LIST_BLOCKS, WATER_BUCKET, WILLOW_TRAP, WOOD, STONE,
-  BEAD_IDS, BEAD_FIREWORK,
-  dropCountOf, isBed, isChest, isDoor, isFurnace,
+  TANK, TRAP_BLOCK_IDS, VENDING_BLACK, VENDING_DRINK, VENDING_SPECIAL, VENDING_STORE, VISIT_LIST_BLOCKS, WATER_BUCKET, WILLOW_TRAP, WOOD,
+  BEAD_IDS, BEAD_FIREWORK, TEA_LEAF,
+  dropCountOf, isBed, isChest, isDoor, isFurnace, Slots,
 } from '../../world/blocks/Block';
 import { GOLD_CHEM_DECOMP, GOLD_DYE_TABLE, GOLD_PICKAXE, ICE_MOLECULE } from '../../world/recipes/GoldenItems';
 import { bambooAbove } from '../../world/terrain/bamboo';
@@ -61,6 +59,8 @@ export interface PlayerActionDeps {
   buildChallenge: (hit: BlockHit | null) => boolean;
   /** M 按挑战门：交门票进屋开打 / 免费出来 / 打架中不开门 */
   useChallengeDoor: (x: number, y: number, z: number) => void;
+  /** 挖穿了挑战房的哪一格：整间收走（返回 true = 那一格确实属于盖好的挑战房）；doneMsg = 收完喊的话 */
+  takeChallengeHouse: (x: number, y: number, z: number, doneMsg: string) => boolean;
   /** 睡过的床设成重生点 */
   setBedSpawn: (x: number, y: number, z: number) => void;
   /** DIY 手册是不是集齐了（集齐解锁隐藏配方） */
@@ -85,11 +85,7 @@ export interface PlayerActionDeps {
   openTrapPicker: (hit: BlockHit) => void;
   /** 放下彩珠礼花：在世界坐标处炸一束烟花（无伤害） */
   launchFirework: (x: number, y: number, z: number) => void;
-  /** 拿着小战士召唤蛋对地按 M：召唤保镖（扣蛋由外面负责） */
-  summonWarrior: (eggId: number, x: number, y: number, z: number) => void;
-  /** 拿着小战士弓对地按 M：召唤弓箭手哨兵（扣弓由外面负责） */
-  summonArcher: (bowId: number, x: number, y: number, z: number) => void;
-  /** 对着电脑方块按 M：开机进「躲避 TNT」小游戏（x,y,z 是电脑坐标，双人配对用） */
+  /** 对着电脑方块按 M：开机进游戏菜单——「躲避 TNT」/「植物大战僵尸」（x,y,z 是电脑坐标：双人配对用，植物大战僵尸也按它认出是哪一台电脑） */
   openComputer: (x: number, y: number, z: number) => void;
   /** 教程埋点：动作真做成了才发（'dig'挖掉/'place'放出/'door'开关门/'sleep'睡着） */
   onEvent?: (name: string) => void;
@@ -182,19 +178,30 @@ export class PlayerActions {
     const hardness = BLOCKS[id].hardness;
     if (!Number.isFinite(hardness)) return; // 基岩挖不动
     const creative = inventory.infinite;
-    const goldPickaxe = held?.id === GOLD_PICKAXE;
+    // 2026-12-18 用户定：镐必须放装备栏第 3 格才生效，拿在手上（快捷栏）不再生效
+    const weapon = inventory.weapon;
+    const goldPickaxe = weapon?.id === GOLD_PICKAXE;
     if (goldPickaxe && this.pickaxeCooldown > 0) return;
-    const blackPick = held?.id === BLACK_PICKAXE;
+    const blackPick = weapon?.id === BLACK_PICKAXE;
+    const endlessPick = weapon?.id === ENDLESS_PICKAXE;
     // 挖掘加速（水果拼盘那 6 秒）：倍率叠在镐子上
     const haste = this.d.body && this.d.body().hasteT > 0 ? HASTE.MULT : 1;
-    const speed = (goldPickaxe ? GOLDEN.PICKAXE_SPEED : blackPick ? BLACK_PICK.SPEED : 1) * haste;
+    const pickSpeed = endlessPick ? ENDLESS_PICK.SPEED : goldPickaxe ? GOLDEN.PICKAXE_SPEED : blackPick ? BLACK_PICK.SPEED : 1;
+    const speed = pickSpeed * haste;
     this.mineProgress += creative ? hardness : dt * speed;
     hud.setProgress(this.mineProgress / hardness);
     if (this.mineProgress >= hardness) {
       if (isChest(id) || isFurnace(id)) this.spillContainer(hitX!, hitY!, hitZ!);
       // 竹子在挖断前先数一下上面还接着几节：断了下半截没支撑，整根会跟着倒，这些照数进包
       const bambooFallen = id === BAMBOO ? bambooAbove(world, hitX!, hitY!, hitZ!) : 0;
+      // 电脑的编号记在这一格的 meta 里，下面 mine 会把这格清空：先读出来，挖下来的才是原来那一台（它上面的存档按编号各存各的）
+      const pc = id === COMPUTER ? world.getMeta(hitX!, hitY!, hitZ!) : 0;
       const drop = mine(world, { x: hitX!, y: hitY!, z: hitZ!, nx: 0, ny: 0, nz: 0 });
+      // 挑战房整间收（2026-12-13 用户定）：挖到的是盖好的挑战房，挖穿一块整间就拆完，还一个「挑战房」道具；
+      // 不再一块一块掉挑战石/挑战门（散放的挑战石/挑战门照旧一块一块挖、掉自己）。
+      // 要在 mine 之后问：那一格已经变成空气了，按坐标认它原来属于哪间房
+      const packed = (id === CHALLENGE_STONE || id === CHALLENGE_DOOR)
+        && this.d.takeChallengeHouse(hitX!, hitY!, hitZ!, creative ? '挑战房整间拆掉了' : '挑战房整间收进背包了！');
       // 树冠按季节给你东西：夏天攒樱花花瓣、秋天攒枫叶，春天/冬天还是掉树叶本体（2026-10-27 设定）
       // 柳树四季常青不换装（2026-10-31 设定）：夏秋挖它不掉花瓣/枫叶，照常掉柳叶本体
       const season = seasonOf(this.d.day.date);
@@ -209,15 +216,20 @@ export class PlayerActions {
         inventory.add(WILLOW_TRAP, 1);
         hud.showMessage('挖掉一个柳条陷阱');
       }
-      // 挖石头中彩票（2026-11-01 设定：0.01%）：这块石头其实藏着无尽方块——掉无尽方块，不给圆石
-      const luckyEndless = id === STONE && !creative && Math.random() < ENDLESS_DROP.CHANCE;
-      if (luckyEndless) hud.showMessage(`石头里藏着一块${BLOCKS[ENDLESS_BLOCK].cn}！`, 3);
       if (seasonPick !== AIR && !creative) {
         inventory.add(seasonPick, 1);
         hud.showMessage(`叶子里藏着一片${BLOCKS[seasonPick].cn}！`);
       }
+      // 无尽方块是生成时就长在石头层里的（2026-12-13 用户定；以前是挖石头时随机掉，那条已删）：挖下来掉它自己。
+      // 这两样挖下来时背包塞不下就掉在原地等玩家腾出位置再捡——无尽方块只能是挖出来的，悄悄丢掉太亏；
+      // 电脑（2026-12-13 起一台一份存档）丢了连它上面的存档一起找不回来
       if (!wasTrap && drop !== AIR && !creative) {
-        inventory.add(luckyEndless ? ENDLESS_BLOCK : drop, luckyEndless ? 1 : dropCountOf(id)); // 创造模式挖了不进包
+        if ((drop === ENDLESS_BLOCK || drop === COMPUTER) && inventory.roomFor(drop) < 1) {
+          spawnDrop(this.sink, drop, dropCountOf(id), hitX! + 0.5, hitY! + 0.5, hitZ! + 0.5, pc);
+          hud.showMessage(drop === COMPUTER ? '背包满了，电脑掉在地上' : '背包满了，无尽方块掉在地上', 3);
+        } else {
+          inventory.add(packed ? CHALLENGE_HOUSE : drop, packed ? 1 : dropCountOf(id), undefined, pc); // 创造模式挖了不进包
+        }
       }
       // 冬季挖树冠：12.5% 掉一颗红/黄/蓝装饰珠子（设定：挖桦树叶掉，现用普通树叶代替）
       if (canopy && season === 'winter' && !creative && Math.random() < SEASON_FOOD.BEAD_CHANCE) {
@@ -262,11 +274,11 @@ export class PlayerActions {
       if (goldPickaxe) this.pickaxeCooldown = GOLDEN.PICKAXE_COOLDOWN;
       // 黑色木镐：每挖掉一个方块记 1 点耐久，挖满 30 个就散架（创造模式不磨）
       if (blackPick && !creative) {
-        const cur = inventory.hotbar[this.d.slot()];
+        const cur = inventory.weapon;
         if (cur?.id === BLACK_PICKAXE) {
           cur.durability = (cur.durability ?? BLACK_PICK.USES) - 1;
           if (cur.durability <= 0) {
-            inventory.hotbar[this.d.slot()] = null;
+            inventory.armor[2] = null;
             hud.showMessage('黑色木镐挖满 30 个方块，坏掉了', 3);
           }
         }
@@ -344,6 +356,12 @@ export class PlayerActions {
       // 胡萝卜不是方块：种在草地或泥土上
       if (plantCarrot(world, hit)) spend();
       else hud.showMessage('胡萝卜要种在草地上或泥土上');
+    } else if (stack.id === TEA_LEAF) {
+      // 茶叶也能种回地里：先长成茶苗，50 秒变中苗，再 190 秒长成茶草
+      if (plantTea(world, hit)) {
+        spend();
+        hud.showMessage('茶叶种下了，50 秒长成中苗，再过 190 秒长成茶草', 3);
+      } else hud.showMessage('茶叶要种在草地上或泥土上（上面得空着）');
     } else if (SPORE_IDS.includes(stack.id)) {
       // 蘑菇孢子（分五种）：种在草地或泥土上，10 秒后长出这一种蘑菇（玩家种的冬天也不消失）
       const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
@@ -402,7 +420,7 @@ export class PlayerActions {
     } else if (stack.id === CHALLENGE_HOUSE) {
       // 挑战房：要 5×5 平地 + 上面 7 层全空 + 场内没活物（盖不起来会提示原因）
       if (this.d.buildChallenge(hit)) spend();
-    } else if (place(world, hit, stack.id, body, metaFromYaw(body.yaw))) {
+    } else if (place(world, hit, stack.id, body, metaFromYaw(body.yaw), stack.pc)) {
       this.d.onEvent?.('place'); // 教程：真放进世界才算
       spend();
     } else if (stack.id === BAMBOO) {
@@ -415,20 +433,9 @@ export class PlayerActions {
   /** M 键 = 使用：门→开关，箱子→开背包界面，熔炉→开烧制界面，工作台→3×3 大合成台，染色台→染地毯 */
   useBlock(hitX: number, hitY: number, hitZ: number): void {
     const { world, container, panel, inventory, dyePanel, hud, day, book } = this.d;
-    // 手里拿着小战士召唤蛋：对地按 M 直接召唤（蛋的消耗归外面管），不看成的是什么方块
-    const heldEgg = inventory.hotbar[this.d.slot()];
-    if (heldEgg && heldEgg.id in TIER_OF_EGG) {
-      this.d.summonWarrior(heldEgg.id, hitX, hitY, hitZ);
-      return;
-    }
-    // 手里拿着小战士弓：同样对地按 M 召唤弓箭手哨兵（弓的消耗归外面管）
-    if (heldEgg && heldEgg.id in BOW_FORM_OF) {
-      this.d.summonArcher(heldEgg.id, hitX, hitY, hitZ);
-      return;
-    }
     const id = world.getBlock(hitX, hitY, hitZ);
     if (id === VENDING_SPECIAL) {
-      this.d.openShop('special');       // 特殊物品售卖机：买小战士召唤蛋
+      this.d.openShop('special');       // 特殊物品售卖机：买皮肤等特殊商品
       return;
     }
     if (id === VENDING_DRINK) {
@@ -454,12 +461,24 @@ export class PlayerActions {
     if (id === CHALLENGE_DOOR) {
       this.d.useChallengeDoor(hitX, hitY, hitZ); // 挑战门：交门票/出门/打架不开
     } else if (isDoor(id)) {
-      useDoor(world, { x: hitX, y: hitY, z: hitZ, nx: 0, ny: 0, nz: 0 });
-      this.d.onEvent?.('door'); // 教程：开关门
+      // 开关门后门板会压到人就翻回去（开着的门板现在也挡人，夹进去会卡死；2026-12-13）
+      const door: BlockHit = { x: hitX, y: hitY, z: hitZ, nx: 0, ny: 0, nz: 0 };
+      const b = this.d.body?.();
+      const squashed = (): boolean => !!b && collidesAABB(world, b.x, b.y, b.z, PLAYER.WIDTH, PLAYER.HEIGHT, true);
+      const wasIn = squashed();
+      useDoor(world, door);
+      if (!wasIn && squashed()) {
+        useDoor(world, door);
+        hud.showMessage('门板会夹到你，挪开一步再开关门', 2.5);
+      } else {
+        this.d.onEvent?.('door'); // 教程：开关门
+      }
     } else if (isChest(id)) {
       container.openChest(world.chestAt(hitX, hitY, hitZ), id === SOUL_CHEST);
     } else if (isFurnace(id)) {
       container.openFurnace(world.furnaceAt(hitX, hitY, hitZ));
+    } else if (id === ICE_CREAM_MACHINE) {
+      container.openIceMachine(world.machineAt(hitX, hitY, hitZ));
     } else if (id === CHEM_DECOMP || id === GOLD_CHEM_DECOMP) {
       const held = inventory.hotbar[this.d.slot()];
       if (held?.id === WATER_BUCKET || held?.id === BOTTLE_WATER) {
@@ -516,9 +535,9 @@ export class PlayerActions {
     const { world } = this.d;
     const sink = this.sink;
     const pk = `${x},${y},${z}`;
-    const spill = (slots: ({ id: number; count: number } | null)[] | undefined) => {
+    const spill = (slots: Slots | undefined) => {
       slots?.forEach((s) => {
-        if (s) spawnDrop(sink, s.id, s.count, x + 0.5, y + 0.5, z + 0.5);
+        if (s) spawnDrop(sink, s.id, s.count, x + 0.5, y + 0.5, z + 0.5, s.pc); // 电脑带着编号落地
       });
     };
     spill(world.chests.get(pk));

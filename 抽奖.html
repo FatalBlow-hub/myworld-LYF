@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<!-- 抽奖页面 — 义卖摊位幸运转盘：3元一次 / 5元必中 / 10元两次，单机离线可用 -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>幸运大抽奖</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "PingFang SC", sans-serif;
+    background: linear-gradient(160deg, #1a1a2e, #16213e);
+    color: #fff; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 16px; overflow-x: hidden;
+  }
+  h1 { font-size: 30px; letter-spacing: 4px; margin: 8px 0 2px; color: #ffd94d; }
+  .price-line { font-size: 14px; color: #aab; margin-bottom: 14px; }
+
+  .wheel-wrap { position: relative; width: min(86vw, 340px); }
+  .pointer {
+    position: absolute; top: -14px; left: 50%; transform: translateX(-50%);
+    width: 0; height: 0; z-index: 2;
+    border-left: 14px solid transparent; border-right: 14px solid transparent;
+    border-top: 22px solid #ffd94d;
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,.5));
+  }
+  #wheel {
+    width: 100%; aspect-ratio: 1; display: block;
+    transition: transform 4s cubic-bezier(.15,.9,.25,1);
+  }
+
+  #result {
+    min-height: 56px; margin: 16px 0 8px; font-size: 26px; font-weight: bold;
+    color: #ffd94d; text-align: center;
+    text-shadow: 0 0 18px rgba(255,217,77,.6);
+  }
+
+  .btns { display: flex; gap: 10px; margin-bottom: 14px; }
+  .btns button {
+    border: none; border-radius: 14px; padding: 12px 14px;
+    font-size: 17px; font-weight: bold; line-height: 1.3; color: #1a1a2e;
+    background: linear-gradient(180deg, #ffd94d, #ffb62e);
+    box-shadow: 0 4px 0 #b07800; cursor: pointer;
+  }
+  .btns button:nth-child(2) {
+    background: linear-gradient(180deg, #ff8a5c, #ff5a3c);
+    box-shadow: 0 4px 0 #a32b12; color: #fff;
+  }
+  .btns button:nth-child(3) {
+    background: linear-gradient(180deg, #6ecbff, #3a8bff);
+    box-shadow: 0 4px 0 #1a4fa3; color: #fff;
+  }
+  .btns button:active { transform: translateY(3px); box-shadow: none; }
+  .btns button:disabled { opacity: .45; }
+
+  details {
+    width: min(86vw, 340px); font-size: 13px; color: #bbc;
+    background: rgba(255,255,255,.06); border-radius: 10px; padding: 8px 12px;
+  }
+  details summary { cursor: pointer; color: #ffd94d; }
+  .pool-row { display: flex; justify-content: space-between; padding: 3px 0; }
+
+  .reset {
+    margin-top: 14px; font-size: 12px; color: #667;
+    background: none; border: 1px solid #445; border-radius: 8px; padding: 4px 10px;
+  }
+
+  .confetti {
+    position: fixed; top: -10px; width: 10px; height: 14px; z-index: 9;
+    animation: fall 2.4s ease-in forwards; pointer-events: none;
+  }
+  @keyframes fall {
+    to { transform: translateY(105vh) rotate(720deg); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+<h1>幸运大抽奖</h1>
+<div class="price-line">3元抽一次 · 5元必中一次 · 10元连抽两次</div>
+
+<div class="wheel-wrap">
+  <div class="pointer"></div>
+  <canvas id="wheel" width="640" height="640"></canvas>
+</div>
+
+<div id="result">按下按钮，好运就来</div>
+
+<div class="btns">
+  <button id="btn3">3元<br>抽一次</button>
+  <button id="btn5">5元<br>必中一次</button>
+  <button id="btn10">10元<br>连抽两次</button>
+</div>
+
+<details>
+  <summary>剩余奖品（点我展开）</summary>
+  <div id="pool"></div>
+</details>
+
+<details>
+  <summary>中奖记录（最近 10 条）</summary>
+  <div id="log"></div>
+</details>
+
+<button class="reset" id="reset">重置奖品数量</button>
+
+<script>
+/* ===================== 奖品配置区（改这里就行） =====================
+ * name   奖品名（转盘上显示的字）
+ * count  一共有几份，抽完自动不中
+ * weight 中奖权重：数字越大越容易中
+ * miss   谢谢惠顾要标 true（5元必中挡会跳过它）
+ * ================================================================ */
+const PRIZES = [
+  { name: '隐藏闪卡',   count: 2,        weight: 8,  color: '#ff5a5a' },
+  { name: '盲盒卡',     count: 18,       weight: 45, color: '#3aa8ff' },
+  { name: '糖果一颗',   count: 10,       weight: 22, color: '#57c26b' },
+  { name: '谢谢惠顾',   count: Infinity, weight: 25, color: '#9aa0a6', miss: true },
+];
+const STORE_KEY = 'yimai-lottery-v2';
+const SPIN_TURNS = 6;          // 转盘转的圈数
+const SPIN_MS = 4200;          // 转一次的时间（毫秒）
+
+/* ===================== 下面是程序，别动 ===================== */
+
+const canvas = document.getElementById('wheel');
+const ctx = canvas.getContext('2d');
+const resultEl = document.getElementById('result');
+const poolEl = document.getElementById('pool');
+const logEl = document.getElementById('log');
+const buttons = [btn3, btn5, btn10];
+const seg = (Math.PI * 2) / PRIZES.length;
+
+// 剩余数量：先从 localStorage 读，没有就用初始 count
+let left;
+try { left = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { left = {}; }
+PRIZES.forEach((p, i) => { if (left[i] === undefined) left[i] = p.count; });
+
+let rotation = 0;   // 当前角度
+let spinning = false;
+
+// 只存有限数量：Infinity 存进 JSON 会变成 null，刷新后谢谢惠顾就再也抽不到了
+function save() {
+  const data = {};
+  PRIZES.forEach((p, i) => { if (Number.isFinite(left[i])) data[i] = left[i]; });
+  localStorage.setItem(STORE_KEY, JSON.stringify(data));
+}
+
+// 中奖记录：也存一份，最多留 50 条
+let history;
+try { history = JSON.parse(localStorage.getItem(STORE_KEY + '-log')) || []; } catch { history = []; }
+function logDraw(name) {
+  const t = new Date();
+  history.unshift(`${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')} · ${name}`);
+  if (history.length > 50) history.length = 50;
+  localStorage.setItem(STORE_KEY + '-log', JSON.stringify(history));
+  renderLog();
+}
+function renderLog() {
+  logEl.innerHTML = history.length
+    ? history.slice(0, 10).map(h => `<div class="pool-row"><span>${h}</span></div>`).join('')
+    : '<div class="pool-row"><span>还没有人抽过</span></div>';
+}
+
+function drawWheel() {
+  const r = canvas.width / 2;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  PRIZES.forEach((p, i) => {
+    const a0 = i * seg - Math.PI / 2;
+    ctx.beginPath();
+    ctx.moveTo(r, r);
+    ctx.arc(r, r, r - 6, a0, a0 + seg);
+    ctx.fillStyle = left[i] === 0 ? '#555' : p.color;
+    ctx.fill();
+    ctx.strokeStyle = '#1a1a2e'; ctx.lineWidth = 4; ctx.stroke();
+
+    // 写奖品名：竖排在扇形中间
+    ctx.save();
+    ctx.translate(r, r);
+    ctx.rotate(a0 + seg / 2);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    const label = p.name.length > 5 ? p.name.slice(0, 5) : p.name;
+    for (let c = 0; c < label.length; c++) {
+      ctx.fillText(label[c], r * 0.55 + c * 30, 8);
+    }
+    ctx.restore();
+  });
+  // 中间圆盖
+  ctx.beginPath(); ctx.arc(r, r, 46, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffd94d'; ctx.fill();
+  ctx.fillStyle = '#1a1a2e';
+  ctx.font = 'bold 24px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('抽奖', r, r + 8);
+}
+
+function renderPool() {
+  poolEl.innerHTML = PRIZES.map((p, i) =>
+    `<div class="pool-row"><span>${p.name}</span><span>${p.miss ? '∞' : '剩 ' + left[i] + ' 份'}</span></div>`
+  ).join('');
+}
+
+// 按权重抽一个奖；lucky=true 时不中"谢谢惠顾"；miss 奖永远可抽（不受存档影响）
+function pick(lucky) {
+  const pool = PRIZES.map((p, i) => ({ p, i }))
+    .filter(x => (x.p.miss ? !lucky : left[x.i] > 0));
+  const total = pool.reduce((s, x) => s + x.p.weight, 0);
+  if (total === 0) return -1;
+  let r = Math.random() * total;
+  for (const x of pool) { if ((r -= x.p.weight) < 0) return x.i; }
+}
+
+function confetti() {
+  for (let i = 0; i < 36; i++) {
+    const d = document.createElement('div');
+    d.className = 'confetti';
+    d.style.left = Math.random() * 100 + 'vw';
+    d.style.background = `hsl(${Math.random() * 360}, 90%, 60%)`;
+    d.style.animationDelay = Math.random() * .4 + 's';
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 2800);
+  }
+}
+
+// 转一次：算好落点转 6 圈停下
+function spinOnce(lucky) {
+  return new Promise(resolve => {
+    const idx = pick(lucky);
+    if (idx === -1) { resultEl.textContent = '奖品抽完了，找老板！'; resolve(); return; }
+    const targetSegMid = idx * seg + seg / 2;
+    // 让指针（正上方 -90°）对准目标扇形中间：R ≡ -targetSegMid
+    const want = Math.PI * 2 - targetSegMid;   // 弧度
+    const wantDeg = want * 180 / Math.PI;
+    const cur = rotation % 360;
+    rotation += SPIN_TURNS * 360 + ((wantDeg - cur + 360) % 360);
+    canvas.style.transform = `rotate(${rotation}deg)`;
+
+    setTimeout(() => {
+      const p = PRIZES[idx];
+      if (!p.miss) { left[idx]--; save(); }
+      logDraw(p.miss ? '没中' : p.name);
+      drawWheel(); renderPool();
+      resultEl.textContent = p.miss ? '差一点！谢谢惠顾' : `恭喜抽中：${p.name}！`;
+      if (!p.miss) confetti();
+      resolve();
+    }, SPIN_MS);
+  });
+}
+
+async function draw(times, lucky) {
+  if (spinning) return;
+  spinning = true;
+  buttons.forEach(b => b.disabled = true);
+  for (let i = 0; i < times; i++) {
+    resultEl.textContent = times > 1 ? `第 ${i + 1} 抽，转盘转起来…` : '转盘转起来…';
+    await spinOnce(lucky);
+    if (i < times - 1) await new Promise(r => setTimeout(r, 800));
+  }
+  spinning = false;
+  buttons.forEach(b => b.disabled = false);
+}
+
+btn3.onclick  = () => draw(1, false);
+btn5.onclick  = () => draw(1, true);
+btn10.onclick = () => draw(2, false);
+document.getElementById('reset').onclick = () => {
+  PRIZES.forEach((p, i) => left[i] = p.count);
+  history = [];
+  localStorage.removeItem(STORE_KEY + '-log');
+  save(); drawWheel(); renderPool(); renderLog();
+  resultEl.textContent = '奖品已重置';
+};
+
+drawWheel();
+renderPool();
+renderLog();
+</script>
+</body>
+</html>

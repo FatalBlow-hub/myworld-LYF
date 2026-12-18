@@ -1,6 +1,6 @@
 /** 背包面板 — 按 9 打开：装备栏+3D 小人 / 2×2 合成（含拆解）/ 3×9 储物 / 快捷栏；对着工作台按 M 变成 3×3 大合成台。鼠标左键拿放，键盘 4/6 选格子、K 分一个 */
 
-import { ALL_ITEMS, BLOCKS, LIQUID_FILL, ROLLER_SKATES, WAISTBAG_SLOT, isWaistbag } from '../../world/blocks/Block';
+import { ALL_ITEMS, ALL_SWORD_IDS, BLACK_PICKAXE, BLOCKS, COMPUTER, ENDLESS_PICKAXE, GLASS_CONE, GOLD_PICKAXE, LIQUID_FILL, ROLLER_SKATES, WAISTBAG_SLOT, isWaistbag } from '../../world/blocks/Block';
 import { CraftMatch, matchCraft } from '../../world/recipes/Recipes';
 import { Atlas } from '../../render/textures/Textures';
 import { Inventory, Slots, stackMaxFor } from '../../player/Inventory';
@@ -11,7 +11,10 @@ import { CharacterPreview } from './CharacterPreview';
 import { createHeldEl, bindSlot, renderStack } from '../hud/slots';
 import { isMobile } from '../touch/Platform';
 
-const ARMOR_NAMES = ['头盔', '腰包', '护腿', '靴子'];
+const ARMOR_NAMES = ['头盔', '腰包', '武器（剑/镐）', '靴子'];
+/** 装备栏第 3 格只收武器类：剑（含樱花/无尽）、金稿/黑稿/无尽镐、玻璃锥 */
+const isWeapon = (id: number): boolean => ALL_SWORD_IDS.includes(id)
+  || id === GOLD_PICKAXE || id === BLACK_PICKAXE || id === ENDLESS_PICKAXE || id === GLASS_CONE;
 
 /** 面板要用的人物信息：现在是谁、点一下换成谁（存档由外面负责写） */
 export interface AvatarHost {
@@ -120,9 +123,9 @@ export class Panel {
     const armorCol = document.createElement('div');
     armorCol.className = 'armor-col';
     this.inv.armor.forEach((_, i) => {
-      const fits = i === WAISTBAG_SLOT ? isWaistbag : i === 3 ? (id: number) => id === ROLLER_SKATES : undefined;
+      const fits = i === WAISTBAG_SLOT ? isWaistbag : i === 3 ? (id: number) => id === ROLLER_SKATES : i === 2 ? isWeapon : undefined;
       const s = this.makeSlot(this.inv.armor, i, fits);
-      s.title = i === WAISTBAG_SLOT ? '腰包（穿上后增加储物格）' : i === 3 ? '靴子（只能放轮滑鞋）' : ARMOR_NAMES[i];
+      s.title = i === WAISTBAG_SLOT ? '腰包（穿上后增加储物格）' : i === 3 ? '靴子（只能放轮滑鞋）' : i === 2 ? '武器（剑/镐放这格才生效，拿手上不管用）' : ARMOR_NAMES[i];
       armorCol.appendChild(s);
     });
     left.appendChild(armorCol);
@@ -270,6 +273,8 @@ export class Panel {
       if (s) counts.set(s.id, (counts.get(s.id) ?? 0) + s.count);
     });
     if (counts.size === 0) return null;
+    // 开过机的电脑放进合成格，不给拆解结果（拆成芯片和铁粒，它上面的存档就找不回来了；没开过机的新电脑照旧能拆）
+    if (this.craftGrid().some((s) => s?.id === COMPUTER && !!s.pc)) return null;
     if (this.craftGrid().some((s) => s && s.id in LIQUID_FILL) && this.craftGrid().filter(Boolean).length !== 1) return null;
     return matchCraft(counts, this.craftGrid(), this.benchMode === 'food' ? 'food' : 'none');
   }

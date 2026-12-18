@@ -3,6 +3,7 @@
  *  玩：对着门按 M 交 10 生肉门票进屋开打，4 关全清拿大奖；
  *  规矩：中途开门＝放弃（门票白交、怪消失，人放到门外）；打死了也一样；
  *        墙和门挖得动（时长同石头，2026-12-05），所以挖墙/挖地道/爬屋顶跑出房壳也算放弃；
+ *        挖穿房壳上任何一块，整间一起收走、还一个「挑战房」道具，不再一块一块掉（2026-12-13 用户定）；
  *        存档里记着打到第几关，半路退出游戏回来接着打 */
 
 import * as THREE from 'three';
@@ -171,6 +172,38 @@ export class Challenge {
     if (!this.fight) return;
     this.endFight();
     hud.showMessage('挑战失败！门票没了，怪也跑了');
+  }
+
+  /** 挖穿了挑战房的一格：整间收走。那一格已经挖成空气了，按坐标认它原来属于哪间房；
+   *  不是盖好的挑战房（散放的挑战石/挑战门）返回 false。
+   *  只拆还是挑战石/挑战门的格子——玩家在房壳上换过的方块留着。
+   *  doneMsg = 收完喊的话（创造模式挖了不进包，喊法不一样）；这间房里正在打的挑战算放弃，改喊放弃 */
+  dismantle(world: World, x: number, y: number, z: number, hud: Hud, doneMsg: string): boolean {
+    const h = [...this.houses.values()].find((h) => this.inShell(h, x, y, z));
+    if (!h) return false;
+    const S = CHALLENGE.SIZE;
+    for (let dx = 0; dx < S; dx++) for (let dy = 1; dy <= S; dy++) for (let dz = 0; dz < S; dz++) {
+      const bx = h.x + dx, by = h.y + dy, bz = h.z + dz;
+      if (!this.inShell(h, bx, by, bz)) continue; // 屋里空腔不动：玩家搬进去散放的挑战石是人家的东西
+      const id = world.getBlock(bx, by, bz);
+      if (id === CHALLENGE_STONE || id === CHALLENGE_DOOR) world.setBlock(bx, by, bz, AIR);
+    }
+    this.houses.delete(keyOf(h));
+    this.pendingKey = ''; this.pendingT = 0;
+    if (this.fight?.house === h) {
+      this.endFight();
+      hud.showMessage(`房被收走了：这次挑战算放弃，门票不退、怪都跑了。${doneMsg}`, 3.5);
+    } else {
+      hud.showMessage(doneMsg, 3);
+    }
+    return true;
+  }
+
+  /** (x,y,z) 这格在不在房壳上：底、顶、四面墙算，里面的 3×3×3 空腔不算（和 build 盖壳的范围一致） */
+  private inShell(h: House, x: number, y: number, z: number): boolean {
+    const dx = x - h.x, dy = y - h.y, dz = z - h.z, S = CHALLENGE.SIZE;
+    if (dx < 0 || dx >= S || dz < 0 || dz >= S || dy < 1 || dy > S) return false;
+    return dx === 0 || dx === S - 1 || dz === 0 || dz === S - 1 || dy === 1 || dy === S;
   }
 
   /** 结束当前挑战：房里剩下的怪清场，房变回空闲（打输了 / 主动开门放弃共用） */

@@ -1,7 +1,7 @@
 /** 地形生成 — 用噪声画出有山有水有树的世界（固定种子，每次进游戏都一样） */
 
-import { BAMBOO_FOREST, CHUNK, CROP, ISLAND, ORE, PALM, SEA_LEVEL, SPAWN, WILLOW, WORLD_SEED } from '../../config';
-import { AIR, BAMBOO, BLUE_ORE, CACTUS, CARROT_MATURE, COAL_ORE, DANDELION, DIRT, GOLD_ORE, GRASS, ICE, IRON_ORE, LEAVES, MELON, PALM_LEAVES, POPPY, PUMPKIN, RICE_MATURE, SAND, SANDSTONE, SEAWEED, SNOW, SOUL_GRASS, SPECIES_BY_LEAF, STONE, TALL_GRASS, WATER, WOOD } from '../blocks/Block';
+import { BAMBOO_FOREST, CHUNK, CROP, DESERT_LAVA, ISLAND, ORE, PALM, SEA_LEVEL, SPAWN, WILLOW, WORLD_SEED } from '../../config';
+import { AIR, BAMBOO, BLUE_ORE, CACTUS, CARROT_MATURE, COAL_ORE, DANDELION, DIRT, ENDLESS_BLOCK, GOLD_ORE, GRASS, ICE, IRON_ORE, LAVA, LEAVES, MELON, PALM_LEAVES, POPPY, PUMPKIN, RICE_MATURE, SAND, SANDSTONE, SEAWEED, SNOW, SOUL_GRASS, SPECIES_BY_LEAF, STONE, TALL_GRASS, TEA_PLANT, WATER, WOOD } from '../blocks/Block';
 import { canRootIn } from './bamboo';
 import { Chunk } from '../Chunk';
 import { resetSwampCache, swampAt } from './Swamp';
@@ -11,6 +11,7 @@ import { GLOW_SHROOM } from '../blocks/mushrooms';
 import { WILLOW_LEAVES } from '../blocks/willow';
 import { CALAMUS } from '../blocks/seasonfood';
 import type { TreeSpecies } from '../blocks/trees';
+import { applyCave, planCave } from './caves';
 
 const sampleTerrain = (x: number, z: number) => ({ height: heightAt(x, z), biome: biomeAt(x, z) });
 const liquidAt = (x: number, z: number) => swampAt(x, z, heightAt(x, z), biomeAt(x, z), sampleTerrain);
@@ -147,8 +148,12 @@ export function generateChunk(chunk: Chunk, opts?: { grassOnly?: boolean }): voi
         let id = 0;
         if (y < h - 3) {
           id = STONE;
+          // 千分之一的石头其实是无尽方块（最稀有的一种「矿」，看得见，挖下来就是它自己）。最稀有的先掷，剩下的再分给各种矿石，
+          // 这样「每块石头 1‰」是准数。按坐标算而不是生成时随机：存档只存和生成结果不一样的格子，旧存档里没动过的石头
+          // 下次读档也会带上；玩家自己放的普通石头和生成结果对不上，照旧是普通石头，刷不出来（2026-12-13 用户定）
+          if (hash(wx * 17 + y * 23, wz * 19 - y * 5) < ORE.ENDLESS_CHANCE) id = ENDLESS_BLOCK;
           // 煤矿铺在地下石层里；其他矿石仍按原来的深度和概率生成
-          if (hash(wx * 11 + y * 31, wz * 13 - y * 29) < ORE.COAL_CHANCE) id = COAL_ORE;
+          else if (hash(wx * 11 + y * 31, wz * 13 - y * 29) < ORE.COAL_CHANCE) id = COAL_ORE;
           else if (y <= ORE.BLUE_MAX_Y && hash(wx * 3 + y * 11, wz * 5 - y * 7) < ORE.BLUE_CHANCE) id = BLUE_ORE;
           else if (y <= ORE.GOLD_MAX_Y && hash(wx * 7 - y * 13, wz * 3 + y * 17) < ORE.GOLD_CHANCE) id = GOLD_ORE;
           else if (hash(wx * 5 + y * 19, wz * 7 - y * 23) < ORE.IRON_CHANCE) id = IRON_ORE;
@@ -252,6 +257,9 @@ export function generateChunk(chunk: Chunk, opts?: { grassOnly?: boolean }): voi
           chunk.data[Chunk.index(lx, h, lz)] = PUMPKIN;
         } else if (cropRoll < CROP.CARROT_CHANCE + CROP.PUMPKIN_CHANCE + CROP.MELON_CHANCE) {
           chunk.data[Chunk.index(lx, h, lz)] = MELON;
+        } else if (ground === GRASS && hash(wx * 17 + 3, wz * 17 + 7) < CROP.TEA_CHANCE) {
+          // 茶草（2026-12-13）：作物都没中的草方块上单独再掷一次（1%）；中了的这格本来长的是杂草或花
+          chunk.data[Chunk.index(lx, h, lz)] = TEA_PLANT;
         } else {
           const r = hash(wx * 11 + 2, wz * 11 + 5);
           if (r < 0.25) chunk.data[Chunk.index(lx, h, lz)] = TALL_GRASS;
@@ -281,8 +289,22 @@ export function generateChunk(chunk: Chunk, opts?: { grassOnly?: boolean }): voi
            (riceHome(wx, wz - 1) && hash(wx * 37 + 5, (wz - 1) * 37 + 21) < 0.5))) {
         chunk.data[Chunk.index(lx, SEA_LEVEL + 1, lz)] = RICE_MATURE;
       }
+
+      // 沙漠地表岩浆（用户 2026-12-13 定）：沙漠里不泡在水下、头顶露天的表层沙子，1% 本身就是岩浆。
+      // 排在最后、而且要头顶是空气：仙人掌/椰子树/柳树占着的格子不会变成岩浆（它们也长在表层沙子上）。
+      // 水下的沙子（h 不高于海平面，头顶是水）不算
+      if (biome === 'desert' && h > SEA_LEVEL
+          && chunk.data[Chunk.index(lx, h, lz)] === AIR
+          && chunk.data[Chunk.index(lx, h - 1, lz)] === SAND
+          && hash(wx * 61 + 21, wz * 61 + 43) < DESERT_LAVA.SURFACE_CHANCE) {
+        chunk.data[Chunk.index(lx, h - 1, lz)] = LAVA;
+      }
     }
   }
+  // 地下洞穴（2026-12-18）：僵尸洞穴（6~14 层）+ 天然矿洞（所有地方小概率），整个结构落在本区块内
+  const cave = planCave(chunk.cx, chunk.cz, activeSeed, (wx, wz) => Math.min(heightAt(wx, wz), CHUNK.HEIGHT - 8));
+  if (cave) applyCave(chunk, cave);
+  chunk.cave = cave;
   grassOnlyMode = prevGrassOnly;
 }
 

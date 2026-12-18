@@ -46,15 +46,12 @@ interface GameStat {
   updatedAt: number | null;
   mode: 'survival' | 'creative' | null;
   everCreative: boolean;
-  zombieAttack: boolean | null;
   character: string | null;
   islandType: string | null;
   coins: number;
   creativeBlocked: boolean;
-  zombieForced: number | null;
   hp: number | null;
   itemCount: number;
-  warriors: number;
   tanks: number;
   learned: number;
 }
@@ -383,7 +380,6 @@ function renderGame(g: GameStat): void {
     { k: '岛币', v: String(g.coins) },
     { k: '游戏模式', v: CN[g.mode ?? ''] ?? '还没开过档' },
     { k: '创造限制', v: g.creativeBlocked ? '家长已禁用' : '允许', warn: g.creativeBlocked },
-    { k: '僵尸强制', v: g.zombieForced === null ? '家长不干预' : (g.zombieForced ? '强制开' : '强制关') },
     { k: '曾开创造', v: g.everCreative ? '是（联机会被排除）' : '否', warn: g.everCreative },
     { k: '背包格数', v: String(g.itemCount) },
   ];
@@ -391,7 +387,6 @@ function renderGame(g: GameStat): void {
     { k: '角色', v: CN[g.character ?? ''] ?? '—' },
     { k: '专属岛', v: CN[g.islandType ?? ''] ?? '—' },
     { k: '血量', v: g.hp === null ? '—' : `${g.hp} 心` },
-    { k: '小战士', v: `${g.warriors} 个` },
     { k: '坦克', v: `${g.tanks} 辆` },
     { k: '已学配方', v: `${g.learned} 条` },
     { k: '存档更新', v: g.updatedAt ? new Date(g.updatedAt * 1000).toLocaleString('zh-CN') : '—' },
@@ -412,12 +407,11 @@ function fillCells(box: HTMLElement, cells: { k: string; v: string; warn?: boole
   }
 }
 
-/** 游戏层家长控制：发放/扣除岛币、禁用创造、僵尸强制、清除「曾开创造」标记 */
+/** 游戏层家长控制：发放/扣除岛币、禁用创造、清除「曾开创造」标记 */
 function renderGameOps(g: GameStat): void {
   const ops = $('game-ops');
   ops.innerHTML = '';
   const coinIn = numInput('50', '岛币数量（发放/扣除共用）');
-  const zombieNext = g.zombieForced === null ? 0 : (g.zombieForced ? null : 1); // 不干预 → 关 → 开 → 不干预
   ops.append(
     coinIn,
     miniBtn('发放', async () => {
@@ -430,10 +424,6 @@ function renderGameOps(g: GameStat): void {
     }),
     miniBtn(g.creativeBlocked ? '允许创造' : '禁用创造', async () => {
       await api('/api/admin/gamestate', 'PUT', { name: detail.name, creativeBlocked: !g.creativeBlocked });
-      await loadDetail();
-    }),
-    miniBtn(`僵尸：${g.zombieForced === null ? '不干预' : (g.zombieForced ? '开' : '关')} ▸`, async () => {
-      await api('/api/admin/gamestate', 'PUT', { name: detail.name, zombieForced: zombieNext });
       await loadDetail();
     }),
   );

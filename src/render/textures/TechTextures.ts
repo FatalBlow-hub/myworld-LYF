@@ -3,7 +3,8 @@
 import { Painter, TILE } from './TextureUtils';
 
 export const TECH_TILE_NAMES = [
-  'chip', 'computer_top', 'computer_side', 'endless_block', 'sword_endless',
+  'chip', 'computer_top', 'computer_side', 'endless_block', 'sword_endless', 'pickaxe_endless',
+  'ice_cream_machine_top', 'ice_cream_machine_side', 'ice_cream',
 ];
 
 /** 彩虹剑刃的渐变带（刀尖 → 刀根）：红橙黄绿青蓝紫依次排 */
@@ -97,5 +98,53 @@ export const TECH_PAINTERS: Record<string, Painter> = {
     px(4, 13, '#241a30'); px(3, 13, '#241a30'); px(3, 14, '#241a30'); px(2, 14, '#241a30'); px(2, 15, '#241a30');
     // 柄尾彩虹小宝石
     px(1, 15, '#e84545'); px(1, 14, '#5ec84a'); px(0, 15, '#4a7ae8');
+  },
+  // 无尽之镐：彩虹渐变镐头（斜跨上方）+ 深色木柄，和金稿一个斜姿势的区分款
+  pickaxe_endless: (c, x, y) => {
+    c.clearRect(x, y, TILE, TILE);
+    const px = (dx: number, dy: number, col: string) => { c.fillStyle = col; c.fillRect(x + dx, y + dy, 1, 1); };
+    // 镐头：从左下 (2,6) 斜上到右上 (14,2)，沿长度染彩虹，两端各下垂一格做镐尖
+    for (let t = 0; t <= 12; t++) {
+      const col = RAINBOW[Math.min(RAINBOW.length - 1, Math.floor(t / 13 * RAINBOW.length))];
+      px(2 + t, 6 - Math.floor(t / 3), col);
+      px(2 + t, 5 - Math.floor(t / 3), t >= 2 ? '#f0f4ff' : col);
+    }
+    px(2, 7, '#e84545'); px(1, 8, '#f08a2e'); px(14, 4, '#8a4ae8'); px(15, 5, '#4a7ae8');
+    // 木柄：从镐头中点 (8,5) 斜下到 (5,14)
+    for (let t = 0; t <= 9; t++) {
+      px(8 - Math.floor(t / 2), 5 + t, '#3a2a18');
+      px(8 - Math.floor(t / 2) + 1, 5 + t, '#5a4024');
+    }
+  },
+  // 冰淇淋机顶面：薄荷绿台面 + 中间一个粉/白双色冰淇淋出料口
+  ice_cream_machine_top: (c, x, y) => {
+    c.clearRect(x, y, TILE, TILE);
+    c.fillStyle = '#9fd8d0'; c.fillRect(x, y, TILE, TILE);
+    c.fillStyle = '#e8f6f4'; c.fillRect(x + 2, y + 2, 12, 12);
+    c.fillStyle = '#5a9e98'; c.fillRect(x + 4, y + 4, 8, 8);
+    c.fillStyle = '#f8f4e8'; c.fillRect(x + 6, y + 5, 4, 3);
+    c.fillStyle = '#f19fb4'; c.fillRect(x + 7, y + 7, 3, 3);
+    c.fillStyle = '#e87595'; c.fillRect(x + 5, y + 10, 6, 1);
+  },
+  // 冰淇淋机侧面：白银机身 + 蓝色出料口 + 一个粉色甜筒图案
+  ice_cream_machine_side: (c, x, y) => {
+    c.clearRect(x, y, TILE, TILE);
+    c.fillStyle = '#dfe6e8'; c.fillRect(x, y, TILE, TILE);
+    c.fillStyle = '#9aa8ad'; c.fillRect(x + 1, y + 1, 14, 14);
+    c.fillStyle = '#f4f8f8'; c.fillRect(x + 2, y + 2, 12, 11);
+    c.fillStyle = '#5aa9d8'; c.fillRect(x + 6, y + 3, 4, 3); // 出料口
+    c.fillStyle = '#f6c98a'; c.fillRect(x + 6, y + 8, 4, 4); // 甜筒
+    c.fillStyle = '#f19fb4'; c.fillRect(x + 5, y + 6, 6, 3); // 冰淇淋球
+    c.fillStyle = '#e87595'; c.fillRect(x + 7, y + 5, 2, 2);
+    c.fillStyle = '#4b5c60'; c.fillRect(x + 4, y + 13, 8, 1);
+  },
+  // 冰淇淋：甜筒上顶一球粉白相间
+  ice_cream: (c, x, y) => {
+    c.clearRect(x, y, TILE, TILE);
+    c.fillStyle = '#d9a45e'; c.fillRect(x + 6, y + 8, 4, 5);
+    c.fillRect(x + 7, y + 13, 2, 2);
+    c.fillStyle = '#f8f4e8'; c.fillRect(x + 4, y + 4, 8, 5);
+    c.fillStyle = '#f19fb4'; c.fillRect(x + 5, y + 3, 6, 3);
+    c.fillStyle = '#fff'; c.fillRect(x + 6, y + 4, 1, 1); c.fillRect(x + 10, y + 5, 1, 1);
   },
 };

@@ -28,6 +28,7 @@ import { COOKING_PAINTERS, COOKING_TILE_NAMES } from './CookingTextures';
 import { ROPE_PAINTERS, ROPE_TILE_NAMES } from './RopeTextures';
 import { GEAR_PAINTERS, GEAR_TILE_NAMES } from './GearTextures';
 import { TECH_PAINTERS, TECH_TILE_NAMES } from './TechTextures';
+import { TEA_PAINTERS, TEA_TILE_NAMES } from './TeaTextures';
 import { Painter, TILE, fill, shade, speckle } from './TextureUtils';
 export type { Painter } from './TextureUtils';
 
@@ -105,8 +106,7 @@ const TILE_NAMES = [
   'palm_wood', 'palm_wood_top', 'palm_leaves', 'coconut',
   'juice_apple', 'juice_orange', 'juice_peach', 'wine',
   'juice_coconut', 'juice_melon', 'juice_carrot', 'juice_pear',
-  'egg_warrior_normal', 'egg_warrior_advanced', 'egg_warrior_epic',
-  // —— 黑色售卖机一族（机器 + 黑色木镐 + 小战士弓三形态，2026-10-24）——
+  // —— 黑色售卖机一族（机器 + 黑色木镐，2026-10-24）——
   ...BLACKMARKET_TILE_NAMES,
   // —— 四种生鱼 ——
   ...FISH_TILE_NAMES,
@@ -132,6 +132,8 @@ const TILE_NAMES = [
   // —— 猎装与丝线（丝线/绷带/牵引绳索/减速网/三根鱼竿/狼星碎片/狼之利爪）——
   ...GEAR_TILE_NAMES,
   ...TECH_TILE_NAMES,
+  // —— 茶一族（茶草/茶叶/干茶草方块顶面与侧面/一瓶茶）——
+  ...TEA_TILE_NAMES,
 ];
 
 const PAINTERS: Record<string, Painter> = { ...BASE_PAINTERS };
@@ -455,7 +457,7 @@ PAINTERS.soul_portal = (c, x, y) => {
 };
 
 // 庄稼/羽毛/煤贴图拆出去了（CropTextures / BirdTextures / CoalTextures），合并进大表
-Object.assign(PAINTERS, CROP_PAINTERS, FEATHER_PAINTERS, COAL_PAINTERS, LAMP_PAINTERS, FIRE_PAINTERS, GOLDEN_PAINTERS, BAG_PAINTERS, BAMBOO_PAINTERS, ISLAND_PAINTERS, SHOP_PAINTERS, FISH_PAINTERS, MUSHROOM_PAINTERS, BLACKMARKET_PAINTERS, SWORD_PAINTERS, SEASON_LEAF_PAINTERS, WILLOW_PAINTERS, ARENA_PAINTERS, SEASON_FOOD_PAINTERS, CS_PAINTERS, COOKING_PAINTERS, ROPE_PAINTERS, GEAR_PAINTERS, TECH_PAINTERS);
+Object.assign(PAINTERS, CROP_PAINTERS, FEATHER_PAINTERS, COAL_PAINTERS, LAMP_PAINTERS, FIRE_PAINTERS, GOLDEN_PAINTERS, BAG_PAINTERS, BAMBOO_PAINTERS, ISLAND_PAINTERS, SHOP_PAINTERS, FISH_PAINTERS, MUSHROOM_PAINTERS, BLACKMARKET_PAINTERS, SWORD_PAINTERS, SEASON_LEAF_PAINTERS, WILLOW_PAINTERS, ARENA_PAINTERS, SEASON_FOOD_PAINTERS, CS_PAINTERS, COOKING_PAINTERS, ROPE_PAINTERS, GEAR_PAINTERS, TECH_PAINTERS, TEA_PAINTERS);
 
 export interface Atlas {
   texture: THREE.CanvasTexture;

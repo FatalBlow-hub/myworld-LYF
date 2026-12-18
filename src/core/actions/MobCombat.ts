@@ -1,6 +1,6 @@
-/** 生物战斗 — 玩家挥拳/用玻璃锥/拿剑攻击，并处理羊的 M 键互动 */
+/** 生物战斗 — 玩家挥拳/用玻璃锥/拿剑攻击，并处理羊/猫的 M 键互动 */
 
-import { ANIMAL, CONE, WARRIOR } from '../../config';
+import { ANIMAL, CONE } from '../../config';
 import { BLOCKS, GLASS_CONE, LEAD_ROPE, ROPE, SWORD_OF } from '../../world/blocks/Block';
 import { PlayerBody } from '../../player/motion/Physics';
 import { Controller } from '../../player/motion/Controller';
@@ -29,8 +29,9 @@ export class MobCombat {
   ): void {
     this.hitCooldown = Math.max(0, this.hitCooldown - dt);
     if (this.controller.isDown('mine') && this.hitCooldown <= 0) {
-      const held = this.inventory.hotbar[this.slot()];
-      const sword = held ? SWORD_OF[held.id] : undefined;
+      // 2026-12-18 用户定：剑必须放装备栏第 3 格才生效，拿在手上（快捷栏）不再生效
+      const weapon = this.inventory.weapon;
+      const sword = weapon ? SWORD_OF[weapon.id] : undefined;
       // 樱花剑出手更快（0.33 秒一刀），其余武器跟空手同节奏（0.4 秒）
       this.hitCooldown = sword?.cooldown ?? ANIMAL.HIT_COOLDOWN;
       // 樱花剑只够得到 3 格：够不着算空挥——不掉耐久、也不伤怪
@@ -45,29 +46,27 @@ export class MobCombat {
         mob.mob.hurt(dmg, body.yaw);
         // 雪花剑：被打的怪 1 秒走路减半速（鱼没有 slowT，不减速）
         if (sword.slowSeconds && 'slowT' in mob.mob) mob.mob.slowT = Math.max(mob.mob.slowT, sword.slowSeconds);
-        // 砍一刀磨 1 点耐久，耐久用完剑断（创造模式不磨）
-        if (!this.inventory.infinite) {
-          held!.durability = (held!.durability ?? sword.uses) - 1;
-          if (held!.durability <= 0) {
-            this.inventory.hotbar[this.slot()] = null;
-            this.hud.showMessage(`${BLOCKS[held!.id].cn}断了！`);
+        // 砍一刀磨 1 点耐久，耐久用完剑断（创造模式不磨；无尽之剑耐久 Infinity 永不磨损）
+        if (!this.inventory.infinite && Number.isFinite(sword.uses)) {
+          weapon!.durability = (weapon!.durability ?? sword.uses) - 1;
+          if (weapon!.durability <= 0) {
+            this.inventory.armor[2] = null;
+            this.hud.showMessage(`${BLOCKS[weapon!.id].cn}断了！`);
           }
         }
-      } else if (held?.id === GLASS_CONE) {
+      } else if (weapon?.id === GLASS_CONE) {
         mob.mob.hurt(ANIMAL.PUNCH_DAMAGE * CONE.DMG_MULT * this.atkMult(), body.yaw);
         if (!this.inventory.infinite) {
           if (Math.random() < CONE.SURVIVE) this.hud.showMessage('玻璃锥没碎，还能再用！');
           else {
-            held.count--;
-            if (held.count <= 0) this.inventory.hotbar[this.slot()] = null;
+            weapon!.count--;
+            if (weapon!.count <= 0) this.inventory.armor[2] = null;
             this.hud.showMessage('玻璃锥扎碎了！');
           }
         }
       } else {
         mob.mob.hurt(ANIMAL.PUNCH_DAMAGE * this.atkMult(), body.yaw);
       }
-      // 记一笔：主人正在打这只怪，小战士会优先来帮忙（打羊也顺手记一下，不影响）
-      if (mob.mob instanceof Zombie) mob.mob.hurtByPlayerT = WARRIOR.MEMORY;
       if (mob.mob.dead) this.mobs.kill(mob.mob);
     }
     // 手里拿牵引绳索按 M（2026-11-01 设定）：拴动物跟普通绳索一样，怪物也能拴走（掉落物依旧不行——它不是活物）
@@ -85,7 +84,7 @@ export class MobCombat {
       useAnimalRope(mob.mob);
       return;
     }
-    if (mob.mob instanceof Animal && mob.mob.kind === 'sheep' && this.controller.take('door')) {
+    if (mob.mob instanceof Animal && (mob.mob.kind === 'sheep' || mob.mob.kind === 'cat') && this.controller.take('door')) {
       useSheep(mob.mob);
     }
   }

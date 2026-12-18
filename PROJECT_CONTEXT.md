@@ -30,6 +30,9 @@
 ### 硬约定
 - 依赖方向：`ui/interact/player → render/world → config`，禁止循环依赖
 - 魔法数字集中在 `src/config/`（按域拆 8 文件 + index 转发）；业务文件 ≤500 行；注释中文、代码英文
+- **加新方块/物品先对一遍编号**：ID 常量散在 `src/world/blocks/*.ts` 各张表里，没有总表；取号前 grep 一遍各文件已用的数，别看着某段注释顺手往下排。`BLOCKS` 是对象字面量，撞号时后面的悄悄盖掉前面的、不报错（2026-12-13 踩过：11-05 岩浆用了 359/360，和 `seasonfood.ts` 的春卷/菖蒲叶撞号，一个多月里夏天水面上的菖蒲叶被画成「岩浆桶」、春卷在背包里显示成「岩浆」还能当岩浆放到地上；已改到 411/412，老档世界里的 359 读档时认成岩浆）。目前最大编号 417（416 冰淇淋机、417 冰淇淋；415 无尽之镐、413 茶苗、414 茶中苗；252~254 小战士蛋、317~319 小战士弓已随小战士系统移除，编号保留不复用）
+- **电脑一台一份存档**（2026-12-13 用户定：新造的电脑打开是全新的存档）：每台「电脑」方块一个随机编号，放在地上记在方块那格的 `meta` 里，拿在手里 / 在箱子里记在物品的 `Stack.pc` 上；「植物大战僵尸」的进度按编号存在存档的 `pcs` 里（`core/systems/PcSaves.ts`），最外层的 `pvz*` 只剩「这个玩家历史最高」，管通关奖励每个玩家每关只发一次。**凡是让物品换一副新面孔的代码**（进包 `inventory.add`、掉地上 `spawnDrop`、从容器退回背包）都要把 `pc` 带上，不带这台电脑就变成没开过机的新电脑、存档找不回来；通关奖励按玩家算，别改回按电脑的进度算（多造电脑就能反复领）
+- **武器/镐的生效位 = 装备栏第 3 格**（2026-12-18 用户定）：剑（含樱花/无尽）、金稿/黑稿/无尽镐、玻璃锥必须放进背包里小人旁边竖排第 3 格（`inv.armor[2]`，`Inventory.weapon` getter）才生效，拿在快捷栏手上不管用；面板 `fits` 限制该格只收武器类。攻击/挖掘判定统一读 `inventory.weapon` 而非 `hotbar[slot]`，耐久扣在 `armor[2]` 上；无尽剑/无尽镐靠 `Infinity` 耐久不磨损（存档 JSON 存不住 Infinity，读档按种类补回）。改武器判定别漏 `MobCombat`、`PlayerActions` 两处
 - 存档格式 v1；测试禁止动正式账号的存档和 localStorage
 - 桌面/手机版共用同一份 `src/main.ts` 入口与同一份 bundle：平台判定统一走 `ui/touch/Platform.ts`（`?touch=1` > 手机版域名 > 触屏设备），域名规则写 `config/player.ts` 的 `MOBILE`，禁止再写 `'ontouchstart' in window` 这类裸判定；UI 差异用 CSS 的 `.is-mobile` 分支或 JS 里的 `isMobile()`，不要复制第二份 UI 代码
 - 测试分工：白天（7:00–23:00）完成任务后 AI 不跑测试，改完代码提示用户自己验收；夜里（23:00–次日 7:00）AI 先跑单元测试做回归，再用 MCP 浏览器（Playwright）打开游戏验收；发现问题自我迭代修复，直到通过或满 3 轮，仍不行则记录原因次日汇报
@@ -45,7 +48,7 @@
 - 站点 `/www/wwwroot/minecraft-web/`；systemd 服务 `minecraft-web`（开机自启+崩溃重启），只听 `127.0.0.1:8787`
 - Nginx 配置在 `/www/server/nginx/conf/nginx.conf`（宝塔装的），改完用 `nginx -t` 校验
 - 手机版入口：另一个域名（如 `m.7shu.asia`）加一条 A 记录指向本机，Nginx 加一个 `server_name` 反代到同一个 `127.0.0.1:8787` 即可，前端按域名自动切手机 UI，**不需要第二份代码或第二个 html**
-- ⚠️ 域名要用**一级子域**：证书是 `*.7shu.asia` 通配（Let's Encrypt，2026-12-14 到期），只覆盖一层；`m.ms.7shu.asia` 这种三层域名会被浏览器判证书不匹配，除非再签一张。到期前记得验证 `certbot renew --dry-run`
+- ⚠️ 域名要用**一级子域**：证书是 `*.7shu.asia` 通配（Let's Encrypt，2027-03-08 到期；2026-12-13 从线上证书核对过，之前记的 12-14 是续期前的旧日期），只覆盖一层；`m.ms.7shu.asia` 这种三层域名会被浏览器判证书不匹配，除非再签一张。到期前记得验证 `certbot renew --dry-run`
 - 子域共用登录态已配好（2026-10-16）：`/etc/systemd/system/minecraft-web.service.d/env.conf` 里写 `Environment=COOKIE_DOMAIN=.7shu.asia`（drop-in，不破坏原 unit）；`systemctl show minecraft-web -p Environment` 应同时看到 `HOST PORT COOKIE_DOMAIN` 三项，说明与原 unit 的变量合并生效
 - 防沉迷管理员名单也在同一 drop-in（2026-10-18 加）：`Environment=ADMIN_NAMES=longjli001`（逗号分隔可配多个）；控制台入口 `https://ms.7shu.asia/admin.html`，只有名单内账号能进，留空=控制台停用
 - 游客游玩默认**关闭**（2026-10-19 加，`GUEST_PLAY` 开关）：未登录只能登录/注册，进不了大厅，WS 拒连无登录 Cookie 的连接（防沉迷管不到没有账号的连接）；要恢复旧游客模式，drop-in 加 `Environment=GUEST_PLAY=1` 后 `systemctl restart minecraft-web`（三层全恢复）
@@ -53,7 +56,7 @@
 - 部署（本机 Windows 没有 rsync，改用 scp；本地构建，只传产物和改动的后端文件）：
   ```powershell
   npm run build
-  scp -r dist mc:/www/wwwroot/minecraft-web/                  # 前端产物（含 dist/index.html 与 dist/admin.html）
+  scp -r dist/. mc:/www/wwwroot/minecraft-web/dist/           # 前端产物（远端静态根目录是 .../dist，含 index.html 与 admin.html）
   scp server/index.mjs server/ws.mjs server/addict.mjs server/migrate.mjs mc:/www/wwwroot/minecraft-web/server/
   scp -r server/migrations mc:/www/wwwroot/minecraft-web/server/  # ⚠️ 远端目录已存在时源要写 server/migrations/. ，否则会嵌成 migrations/migrations
   ssh mc 'systemctl restart minecraft-web; curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8787/'
@@ -64,8 +67,10 @@
 - ⚠️ **踩坑**：`ssh mc '远端命令'` 的命令串里**不要出现 `$`**（哪怕外层是单引号，`$(date ...)`、变量都会被本机 PowerShell 层改坏，远端会报 `No such file or directory`）。远端需要动态值就用固定字符串，或先把脚本 scp 上去再执行
 - 手机版验证：浏览器开手机版域名（或任意域名加 `?touch=1`）→ 登录开局 → 左下有摇杆、右侧有「挖/放」按钮即切换成功
 - 只改 `server/` 里的文件不用 build，scp + restart 即可；改了 `src/` 或 `index.html` 必须先在本机 `npm run build` 再传 dist
+- ⚠️ **两个会话同时在一个工作区时，`dist` 随时会被对方的 `npm run build` 换掉**（2026-12-06 踩过：核对完自己的构建，上传前那一秒对方重新构建了，结果传上去的是对方的包）。上传前必须在**同一条命令里**再核对一次 `dist/index.html` 指向的 `main-*.js` 就是刚核对过的那个包名，不一样就停下来查清楚。只改前端时不用 restart（服务器每次请求都从磁盘读文件）：先传 `assets` 再传 html，传完核对 `127.0.0.1:8787` 和两个公网域名指向新包、远程与本地 sha256 一致。`scp -r dist` 只增不删，服务器上旧包会越积越多（2026-12-06 磁盘已用 82%），备份入口页（index.html / admin.html）就够回滚。反过来也一样：**对方部署时会把你已经写完的改动一起带上线**（2026-12-13 踩过：翡翠之城 16:53 写完、变更记录还写着未上云，16:57 被对方的部署带上线了）——没自查完的半成品别留在工作区；用户让部署时先看线上是不是已经有自己的东西（`curl -s https://ms.7shu.asia/ | grep -o 'assets/main-[A-Za-z0-9_-]*\.js'` 拿到包名，抓下来 grep 自己的新字符串），再重新构建对比 sha256，一致就只做核对、不用重复上传
 
 ### 本地开发
 - `npm run server`（后端 :8787）+ `npm run dev`（前端 :5174，/api 自动代理到后端）
 - 调手机版 UI：开发地址加 `?touch=1`（`http://localhost:5174/?touch=1`），或 DevTools 切到手机设备模拟
 - 验证：`npm run build`（含 TypeScript 检查，Vite 体积提示可忽略）
+- ⚠️ **`src/` 下不能留编译出来的 `.js`**（2026-12-06 踩过）：用 tsc 把 `.ts` 编成 `.js` 跑冒烟时，被 `import type` 带到的文件也会一起编译出来（一次留下了 11 个）；Vite 解析不带后缀的 `import '../config'` 时 `.js` 排在 `.ts` 前面（实测），同名 `.js` 会盖住源码进包，之后改 `.ts` 不生效。tsc 输出一律指到 `/tmp`，跑完 `find src -name '*.js'` 确认没残留

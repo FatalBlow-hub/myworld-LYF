@@ -14,10 +14,12 @@ export interface DropSink {
 
 /**
  * 生成并登记一个掉落物
+ * @param pc 电脑编号（扔的是一台开过机的电脑时带上，不然它上面的存档就找不回来了）
  * @returns 新掉落物（调用方可以继续设置 age 等字段）
  */
-export function spawnDrop(sink: DropSink, itemId: number, count: number, x: number, y: number, z: number): ItemDrop {
+export function spawnDrop(sink: DropSink, itemId: number, count: number, x: number, y: number, z: number, pc?: number): ItemDrop {
   const drop = new ItemDrop(itemId, count, x, y, z);
+  drop.pc = pc;
   sink.scene.add(drop.mesh);
   sink.drops.push(drop);
   return drop;

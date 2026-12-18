@@ -30,6 +30,7 @@ const PLAYER_SPEED = 5.5;  // 玩家每秒走几列
 const HIT_RADIUS = 0.45;   // 被砸中的列距判定（半格不到一点，手下留情）
 const ZOMBIE_EVERY = 10;   // 无尽模式每几秒天上掉一个僵尸
 const ZOMBIE_SPEED = PLAYER_SPEED / 5; // 僵尸移速 = 玩家的 1/5
+const ZOMBIE_LIFE = 15;     // 僵尸从天上出现算起活几秒就消失（2026-12-06 用户定；最后 1 秒淡出）
 const JUMP_T = 0.75;         // 跳起来腾空 0.75 秒（期间不能再跳），跳 2 格高
 
 /** 掉落物：出生时刻 + 列 + 种类（ladder=true 是黑色天梯，只在无尽模式刷） */
@@ -58,8 +59,8 @@ export interface TntDeps {
   send: (d: TntPacket) => boolean;
   /** 发奖：岛币进账（正数即可，面板不管余额） */
   addCoins: (n: number) => void;
-  /** 菜单里点了「植物大战僵尸」：关掉本面板去开那边的 */
-  onPickPvz: () => void;
+  /** 菜单里点了「植物大战僵尸」：关掉本面板去开那边的。comp = 开的是哪台电脑（它的存档按电脑各存各的） */
+  onPickPvz: (comp: { x: number; y: number; z: number }) => void;
   /** 面板右上角的小提示（比如"对方也进来了！"） */
   toast: (text: string) => void;
 }
@@ -143,7 +144,7 @@ export class TntGame {
       const r = this.canvas.getBoundingClientRect();
       const my = (e.clientY - r.top) * (this.canvas.height / r.height);
       if (my < this.canvas.height / 2) this.pickTnt();
-      else { this.close(); this.d.onPickPvz(); }
+      else { this.close(); this.d.onPickPvz(this.comp); }
     });
     document.body.appendChild(this.el);
   }
@@ -157,6 +158,7 @@ export class TntGame {
       coop: this.coop, peerAlive: this.peerAlive, rewards: this.rewardN,
       hazards: this.hazards.map((h) => ({ col: h.col, row: this.rowOf(h), ladder: h.ladder })),
       seed: this.seed, endless: this.elapsed >= STAGE1_SECONDS,
+      zombies: this.zombies.map((z) => ({ col: +z.col.toFixed(2), age: +(this.elapsed - z.t).toFixed(2) })), // 无尽僵尸：列号 + 已经活了几秒
     };
   }
 
@@ -377,10 +379,12 @@ export class TntGame {
     if (this.jumpT > 0) this.jumpT -= dt;
     else if (c.take('jump') || this.jumpTouch) { this.jumpT = JUMP_T; this.jumpTouch = false; }
 
-    // 无尽模式：每 10 秒天上掉一个僵尸（落地后朝玩家走，速度是玩家的 1/5）
+    // 无尽模式：每 10 秒天上掉一个僵尸（落地后朝玩家走，速度是玩家的 1/5），活满 ZOMBIE_LIFE 秒就消失
     if (this.elapsed > STAGE1_SECONDS) {
       const due = Math.floor((this.elapsed - STAGE1_SECONDS) / ZOMBIE_EVERY);
       while (this.zombieN < due) { this.zombieN++; this.zombies.push({ t: this.elapsed, col: Math.floor(this.zRng() * W) }); }
+      // 到期的先清走：活满 15 秒那只在这一帧也不再抓人（双人局两端都按各自时钟算，不用同步）
+      this.zombies = this.zombies.filter((z) => this.elapsed - z.t < ZOMBIE_LIFE);
       for (const z of this.zombies) {
         if (this.zombieRow(z) <= 0) z.col += Math.sign(this.playerCol - z.col) * ZOMBIE_SPEED * dt; // 落地了：朝玩家走
         if (this.zombieRow(z) <= 0 && Math.abs(z.col - this.playerCol) < 0.5 && this.jumpT <= 0) {
@@ -514,13 +518,15 @@ export class TntGame {
       else this.drawTnt(x, y);
     }
 
-    // 无尽僵尸：天上掉的画在对应行，落地的画在草地上一格
+    // 无尽僵尸：天上掉的画在对应行，落地的画在草地上一格；消失前 1 秒淡出
     for (const z of this.zombies) {
       const r = this.zombieRow(z);
       const zx = this.OX + z.col * this.CELL;
       const zy = r > 0 ? this.OY + (AIR_ROWS - r) * this.CELL : this.OY + AIR_ROWS * this.CELL - this.CELL * 0.6;
+      c.globalAlpha = Math.max(0, Math.min(1, ZOMBIE_LIFE - (this.elapsed - z.t))); // 还能活几秒：不足 1 秒就渐隐
       this.drawZombieSprite(zx, zy);
     }
+    c.globalAlpha = 1;
 
     // 玩家小人（5 个小方块：头 + 身体 + 俩胳膊 + 腿）；跳起来时腾空 2 格
     this.drawPlayer(this.playerCol, '#3a8ae8', true, this.jumpT > 0 ? 2 : 0);

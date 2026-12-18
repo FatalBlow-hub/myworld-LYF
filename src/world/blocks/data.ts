@@ -6,7 +6,7 @@ import { APPLE_LEAVES, APPLE_SAP1, BANANA, BANANA_LEAVES, BANANA_SAP1, COCONUT_S
 import { MUSHROOM_BLOCKS, GLOW_SHROOM, GLOW_SPORE, MUSHROOM_ENOKI, MUSHROOM_OYSTER, MUSHROOM_RED, MUSHROOM_SHIITAKE, MUSHROOM_SPORE, SPORE_ENOKI, SPORE_OYSTER, SPORE_RED, SPORE_SHIITAKE } from './mushrooms';
 import { SNOWFLAKE, SNOW_BLOCKS } from './season';
 import { FOOD_BLOCKS, FOOD_IDS } from './food';
-import { BLACK_BLOCKS, BLACK_PICKAXE, WARRIOR_BOW, WARRIOR_BOW_FIRE, WARRIOR_BOW_ICE } from './black';
+import { BLACK_BLOCKS, BLACK_PICKAXE } from './black';
 import { ALL_SWORD_IDS, SWORD_BLOCKS } from './swords';
 import { BAG_MAPLE, BAG_SAKURA, KNIFE_MAPLE, NEWGEAR_BLOCKS, TRAP_BLOCK_IDS, WILLOW_TRAP } from './newgear';
 import {
@@ -17,7 +17,8 @@ import { CS_BLOCKS } from './cs';
 import { COOKING_BLOCKS, COOKING_FOOD_IDS, COOKING_MAT_IDS, FOOD_TABLE } from './cooking';
 import { ROPE, ROPE_BLOCKS } from './rope';
 import { BANDAGE, FISH_ROD, GEAR_BLOCKS, GOLD_FISH_ROD, IRON_FISH_ROD, LEAD_ROPE, SILK, SLOW_NET, WOLF_CLAW, WOLF_STAR_SHARD } from './gear';
-import { CHIP, COMPUTER, ENDLESS_BLOCK, TECH_BLOCKS } from './tech';
+import { CHIP, COMPUTER, ENDLESS_BLOCK, ENDLESS_PICKAXE, ICE_CREAM, ICE_CREAM_MACHINE, TECH_BLOCKS } from './tech';
+import { TEA_BLOCKS, TEA_IDS, TEA_PLANT } from './tea';
 import { PLANK_BLOCKS, DYED_PLANK_IDS } from './planks';
 import { BOTTLE_BLOCKS, BOTTLE_SW_DEEP, BOTTLE_SW_DROWN, BOTTLE_SW_LIGHT, BOTTLE_SW_MID, BOTTLE_SW_PHANTOM, BOTTLE_WATER } from './bottles';
 import { DECO_BLOCKS, VINE_LADDER } from './deco';
@@ -31,7 +32,7 @@ export * from './trees'; // 果树一族（梨/柿子/果树叶/树苗）的 ID 
 export * from './mushrooms'; // 蘑菇一族（四种蘑菇 + 孢子）同样转发
 export * from './season'; // 季节小物（雪花）同样转发
 export * from './food'; // 新食物与饮品（红花蜜茶/凉茶/草饼/香蕉液/两种拼盘）同样转发
-export * from './black'; // 黑色售卖机一族（机器 + 黑色木镐 + 小战士弓三形态）同样转发
+export * from './black'; // 黑色售卖机一族（机器 + 黑色木镐）同样转发
 export * from './swords'; // 六把剑（blocks.swords.ts）同样转发
 export * from './planks'; // 染色木板一族（blocks.planks.ts）同样转发
 export * from './bottles'; // 玻璃瓶装液体一族（blocks.bottles.ts）同样转发
@@ -46,6 +47,7 @@ export * from './cooking'; // 美食烹饪一族（blocks.cooking.ts：美食工
 export * from './rope'; // 绳索（blocks.rope.ts：拴动物用）同样转发
 export * from './gear'; // 猎装与丝线一族（blocks.gear.ts：丝线/绷带/牵引绳索/减速网/三根鱼竿/狼星碎片/狼之利爪）同样转发
 export * from './tech'; // 科技一族（blocks.tech.ts：芯片/电脑/无尽方块）同样转发；无尽之剑走 swords.ts
+export * from './tea'; // 茶一族（blocks.tea.ts：茶草/茶叶/干茶草方块/茶）同样转发
 export * from '../economy/radish'; // 白萝卜（radish.ts：物品 + 价格逻辑）同样转发
 
 export const AIR = 0;
@@ -206,8 +208,11 @@ export const POTION_DEADLY = 156;  // 剧毒瓶：砸中每 2 秒 -2 血，持�
 export const POTION_BREATH = 157;  // 防溺瓶：自己喝，水下呼吸 60 秒
 export const DYE_DEEPGREEN = 158;  // 深绿颜料：黑+绿融合；僵尸 1/20 掉；深泽液能拆成它
 // —— 装了泽液的桶：铁桶 5 种 + 玻璃桶 5 种，count = 装了几格（最多 3，不混装） ——
-export const LAVA = 359;         // 岩浆：挖沙子 3% 概率下面是它；泡进去每秒 6 血，僵尸踩到每秒 3 血
-export const LAVA_BUCKET = 360;  // 岩浆桶：铁桶对着岩浆按 P 舀走，按 L 倒出
+// 岩浆两兄弟编号在 411/412（2026-12-13 改）：11-05 上线时误用了 359/360，和春卷（359）、菖蒲叶（360）撞号——
+// 夏天水面上的菖蒲叶被画成「岩浆桶」、春卷在背包里显示成「岩浆」还能当岩浆放到地上。
+// 老存档世界里的岩浆记的是 359，读档时由 World.applyDiffs 认回来；加新编号前先对一遍各 blocks.*.ts 里已用的数。
+export const LAVA = 411;         // 岩浆：沙漠里露天的表层沙子 1% 是它，挖沙子还有 3% 概率挖出底下藏着的一格；泡进去每秒 6 血，僵尸踩到每秒 3 血
+export const LAVA_BUCKET = 412;  // 岩浆桶：铁桶对着岩浆按 P 舀走，按 L 倒出
 export const SW_BUCKET_LIGHT = 159;
 export const SW_BUCKET_MID = 160;
 export const SW_BUCKET_PHANTOM = 161;
@@ -365,7 +370,7 @@ export const APPLE = 236;              // 苹果（+1 饥饿 +1.5 血）
 export const PEACH = 237;              // 桃子（+2 饥饿 +0.5 血）
 export const ORANGE = 238;             // 橙子（+1 饥饿 +1 血 + 3 秒移动速度 ×1.25）
 // —— 大厅三台机器（239~241）：摆在大厅角落，对着按 M 使用，挖不动也不进创造面板 ——
-export const VENDING_SPECIAL = 239;    // 特殊物品售卖机：卖小战士召唤蛋
+export const VENDING_SPECIAL = 239;    // 特殊物品售卖机：卖皮肤等特殊商品
 export const VENDING_DRINK = 240;      // 饮料售卖机：卖各种果汁饮料
 export const BUY_BOX = 241;            // 收购箱：东西放进去自动换成岛币
 export const VENDING_STORE = 297;      // 杂货铺：大厅第四台机器，基础建材每天各限购 1 个
@@ -381,11 +386,7 @@ export const WINE = 248;
 export const JUICE_COCONUT = 249;
 export const JUICE_MELON = 250;
 export const JUICE_CARROT = 251;
-// —— 小战士召唤蛋（252~254）：拿着对地按 M 召唤保镖，品质越高越能打 ——
-export const EGG_WARRIOR_NORMAL = 252;   // 普通：血 36（僵尸三倍），跟僵尸一样能打
-export const EGG_WARRIOR_ADVANCED = 253; // 高级：血 72，会自己回血
-export const EGG_WARRIOR_EPIC = 254;     // 绝世：血 108 攻×2，会秒杀
-export const WARRIOR_EGG_IDS = [EGG_WARRIOR_NORMAL, EGG_WARRIOR_ADVANCED, EGG_WARRIOR_EPIC];
+// 252~254 原为小战士召唤蛋，2026-12-18 随小战士系统移除（编号保留不复用）
 
 // —— 四种鱼（255~258）：海里游的小家伙，下水按 P 打，打死掉生鱼 ——
 export const FISH_CLOWN = 255;   // 小丑鱼：橙底白条
@@ -503,7 +504,7 @@ export const BLOCKS: Record<number, BlockDef> = {
   ...MUSHROOM_BLOCKS, // 蘑菇一族（blocks.mushrooms.ts）：四种蘑菇 + 孢子
   ...SNOW_BLOCKS,     // 季节小物（blocks.season.ts）：雪花
   ...FOOD_BLOCKS,     // 新食物与饮品（blocks.food.ts）：两种茶/草饼/香蕉液/两种拼盘
-  ...BLACK_BLOCKS,    // 黑色售卖机一族（blocks.black.ts）：机器 + 黑色木镐 + 三形态小战士弓
+  ...BLACK_BLOCKS,    // 黑色售卖机一族（blocks.black.ts）：机器 + 黑色木镐
   ...SWORD_BLOCKS,    // 六把剑（blocks.swords.ts）：木/铁/金/钻石/雪花/血腥
   ...PLANK_BLOCKS,    // 染色木板一族（blocks.planks.ts）：深/浅/灵魂蓝
   ...BOTTLE_BLOCKS,   // 玻璃瓶装液体一族（blocks.bottles.ts）：一格一瓶
@@ -519,6 +520,7 @@ export const BLOCKS: Record<number, BlockDef> = {
   ...ROPE_BLOCKS,        // 绳索（blocks.rope.ts）：2 木棍合成，拴动物用
   ...GEAR_BLOCKS,        // 猎装与丝线一族（blocks.gear.ts）：丝线/绷带/牵引绳索/减速网/三根鱼竿/狼星碎片/狼之利爪
   ...TECH_BLOCKS,        // 科技一族（blocks.tech.ts）：芯片/电脑/无尽方块（无尽之剑在 SWORD_BLOCKS 里）
+  ...TEA_BLOCKS,         // 茶一族（blocks.tea.ts）：茶草/茶叶/干茶草方块/茶
   [AIR]:         { cn: '空气',   tex: { top: '', side: '' }, solid: false, seeThrough: true, hardness: 0 },
   [GRASS]:       { cn: '草方块', tex: { top: 'grass_top', side: 'grass_side', bottom: 'dirt' }, solid: true, seeThrough: false, hardness: 0.6, drop: DIRT },
   [DIRT]:        { cn: '泥土',   tex: { top: 'dirt', side: 'dirt' }, solid: true, seeThrough: false, hardness: 0.5 },
@@ -769,10 +771,6 @@ export const BLOCKS: Record<number, BlockDef> = {
   // —— 梨子汁与柿子饼：买不到，只能自己做（梨榨汁，稻粒摊柿子饼）——
   [JUICE_PEAR]:      { cn: '梨子汁', tex: { top: 'juice_pear', side: 'juice_pear' }, solid: false, seeThrough: true, hardness: 0, item: true },
   [PERSIMMON_CAKE]:  { cn: '柿子饼', tex: { top: 'persimmon_cake', side: 'persimmon_cake' }, solid: false, seeThrough: true, hardness: 0, item: true },
-  // —— 小战士召唤蛋：拿着对地按 M 召唤保镖，品质写在蛋上 ——
-  [EGG_WARRIOR_NORMAL]:   { cn: '小战士蛋（普通）', tex: { top: 'egg_warrior_normal', side: 'egg_warrior_normal' }, solid: false, seeThrough: true, hardness: 0, item: true },
-  [EGG_WARRIOR_ADVANCED]: { cn: '小战士蛋（高级）', tex: { top: 'egg_warrior_advanced', side: 'egg_warrior_advanced' }, solid: false, seeThrough: true, hardness: 0, item: true },
-  [EGG_WARRIOR_EPIC]:     { cn: '小战士蛋（绝世）', tex: { top: 'egg_warrior_epic', side: 'egg_warrior_epic' }, solid: false, seeThrough: true, hardness: 0, item: true },
   // —— 四种生鱼：从海里的鱼身上掉的，生吃能填一点肚子（河豚生吃会中毒） ——
   [FISH_CLOWN]:  { cn: '生小丑鱼', tex: { top: 'fish_clown', side: 'fish_clown' }, solid: false, seeThrough: true, hardness: 0, item: true },
   [FISH_COD]:    { cn: '生鳕鱼',   tex: { top: 'fish_cod', side: 'fish_cod' }, solid: false, seeThrough: true, hardness: 0, item: true },
@@ -826,11 +824,10 @@ export const ALL_ITEMS = [
   // 六种果树树叶 + 七种树苗（拿手上就能分清品种，种下慢慢长成大树）
   APPLE_LEAVES, PEACH_LEAVES, ORANGE_LEAVES, PEAR_LEAVES, PERSIMMON_LEAVES, BANANA_LEAVES,
   APPLE_SAP1, PEACH_SAP1, ORANGE_SAP1, PEAR_SAP1, PERSIMMON_SAP1, BANANA_SAP1, COCONUT_SAP1,
-  // 椰子树 + 7 种饮料 + 3 档小战士召唤蛋（三台机器本体不进创造面板，跟挑战石一个待遇）
+  // 椰子树 + 7 种饮料（三台机器本体不进创造面板，跟挑战石一个待遇）
   PALM_WOOD, PALM_LEAVES, COCONUT,
   JUICE_APPLE, JUICE_ORANGE, JUICE_PEACH, WINE, JUICE_COCONUT, JUICE_MELON, JUICE_CARROT, JUICE_PEAR,
   PERSIMMON_CAKE,
-  ...WARRIOR_EGG_IDS,
   // 四种生鱼（正常靠下海打鱼获得，创造面板也放一份方便）
   FISH_CLOWN, FISH_COD, FISH_SALMON, FISH_PUFFER,
   // 五种蘑菇 + 五种孢子（秋天草地上长，也能用孢子自己种；夜光蓝菇打星空尸也会掉）
@@ -840,8 +837,8 @@ export const ALL_ITEMS = [
   SNOWFLAKE,
   // 新食物与饮品（blocks.food.ts）：两种茶、草饼、颠倒香蕉液、水果拼盘、蘑菇拼盘
   ...FOOD_IDS,
-  // 黑色售卖机的货（blocks.black.ts）：黑色木镐 + 三形态小战士弓（机器本体不进面板，跟其他机器一个待遇）
-  BLACK_PICKAXE, WARRIOR_BOW, WARRIOR_BOW_FIRE, WARRIOR_BOW_ICE,
+  // 黑色售卖机的货（blocks.black.ts）：黑色木镐（机器本体不进面板，跟其他机器一个待遇）
+  BLACK_PICKAXE,
   // 六把剑 + 樱花剑（blocks.swords.ts）
   ...ALL_SWORD_IDS,
   // 三种染色木板（blocks.planks.ts）：深色/浅色/灵魂蓝，能正常盖房子
@@ -869,7 +866,9 @@ export const ALL_ITEMS = [
   // 猎装与丝线一族（2026-11-01）：猫掉丝线，丝线 DIY 四件套 + 三根钓鱼竿 + 狼星碎片/狼之利爪
   SILK, BANDAGE, LEAD_ROPE, SLOW_NET, FISH_ROD, GOLD_FISH_ROD, IRON_FISH_ROD, WOLF_STAR_SHARD, WOLF_CLAW,
   // 科技一族（2026-11-01 第二批）：芯片/电脑/无尽方块（无尽之剑跟着 ALL_SWORD_IDS 已进来）
-  CHIP, COMPUTER, ENDLESS_BLOCK,
+  CHIP, COMPUTER, ENDLESS_BLOCK, ENDLESS_PICKAXE, ICE_CREAM_MACHINE, ICE_CREAM,
+  // 茶一族（blocks.tea.ts）：茶草/茶叶/干茶草方块/茶
+  ...TEA_IDS,
 ];
 
 /** 庄稼生长链：每 60 秒走一级（水稻/胡萝卜/南瓜/西瓜共用）；最后一级不在表里 = 熟透了不再长 */
@@ -888,10 +887,11 @@ export const CROP_NEXT: Record<number, number> = {
   [MELON_STAGE3]: MELON,
 };
 
-/** 挖这个方块掉几个（默认 1 个；金黄水稻收 5 或 10 粒；熟胡萝卜收 1~3 根） */
+/** 挖这个方块掉几个（默认 1 个；金黄水稻收 5 或 10 粒；熟胡萝卜收 1~3 根；茶草收 2 个茶叶） */
 export function dropCountOf(id: number): number {
   if (id === RICE_MATURE) return Math.random() < 0.5 ? 5 : 10;
   if (id === CARROT_MATURE) return 1 + Math.floor(Math.random() * 3);
+  if (id === TEA_PLANT) return 2;
   return 1;
 }
 

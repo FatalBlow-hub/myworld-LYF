@@ -55,12 +55,6 @@ export const SNOWFLAKE_DROP = {
 };
 
 
-/** 无尽方块：挖石头时极低概率这块石头其实是无尽方块（2026-11-01 设定：0.01%，中彩票级别） */
-export const ENDLESS_DROP = {
-  CHANCE: 0.0001,
-};
-
-
 /** 掉落物：背包塞不下时不硬捡，把剩下的弹开，几秒内不再往玩家身上飞 */
 export const PICKUP = {
   REFUSE_SECONDS: 2,
@@ -136,4 +130,59 @@ export const ORE = {
   GOLD_CHANCE: 0.015,
   BLUE_MAX_Y: 12,      // 蓝钻石矿只埋在最底下 12 层
   BLUE_CHANCE: 0.008,
+  // 石头层里千分之一其实是无尽方块，和矿石一样看得见、挖下来就是它自己（最稀有的「矿」，先于其它矿石判定）。
+  // 2026-12-13 用户定：石头本身就是无尽方块；以前是挖石头时 0.01% 随机掉（2026-11-01 设定），那条已经删了
+  ENDLESS_CHANCE: 0.001,
+};
+
+
+/** 沙漠地表岩浆（用户 2026-12-13 定）：沙漠里不泡在水下、头顶露天的表层沙子，这个比例本身就是岩浆 */
+export const DESERT_LAVA = {
+  SURFACE_CHANCE: 0.01,
+};
+
+
+/** 电脑存档（用户 2026-12-13 定：一台电脑一份存档，新造的电脑打开是全新的） */
+export const COMPUTER_SAVE = {
+  // 电脑编号的上限：编号在 1 ~ 上限 之间随机取。不用 1、2、3 顺着排，是因为访客能把别人岛上的电脑带回家——
+  // 各人顺着排的话，「3 号」在两份存档里是两台不同的电脑，会串档
+  SERIAL_MAX: 2147483647,
+};
+
+
+/** 茶草种植生长（用户 2026-12-18 定）：挖茶草得 2 个茶叶，茶叶种下先长成苗，50 秒变中苗，再 190 秒长成茶草 */
+export const TEA_GROW = {
+  SPROUT_SECONDS: 50,  // 苗 → 中苗
+  MID_SECONDS: 190,    // 中苗 → 茶草
+  DROP_LEAVES: 2,      // 挖掉成熟茶草掉几个茶叶
+};
+
+
+/** 地下洞穴（用户 2026-12-18 定）：僵尸洞穴只在第 6~14 层；天然矿洞哪里都可能出现 */
+export const CAVES = {
+  ZOMBIE_CHANCE: 0.05,       // 每个区块生成僵尸洞穴的概率（小概率）
+  ZOMBIE_Y_MIN: 6,           // 僵尸洞穴最底层
+  ZOMBIE_Y_MAX: 14,          // 僵尸洞穴最高层
+  ZOMBIE_LEN_MIN: 4, ZOMBIE_LEN_MAX: 6,   // 内部长
+  ZOMBIE_WID_MIN: 5, ZOMBIE_WID_MAX: 6,   // 内部宽
+  ZOMBIE_H_MIN: 4, ZOMBIE_H_MAX: 5,       // 内部高
+  ZOMBIE_SHELL_MIN: 1, ZOMBIE_SHELL_MAX: 2,
+  ZOMBIE_NORMAL_MIN: 1, ZOMBIE_NORMAL_MAX: 5,
+  ZOMBIE_BLOOD_MIN: 2, ZOMBIE_BLOOD_MAX: 4,
+  ZOMBIE_CORRUPT: 1,
+  NATURAL_CHANCE: 0.06,      // 每个区块生成天然矿洞的概率
+  NATURAL_Y_MIN: 4,          // 旧设定残留（天然矿洞已改为地表石丘，高度随门底地表，这两项不再参与生成）
+  NATURAL_Y_MAX: 14,
+  NATURAL_LEN_MIN: 4, NATURAL_LEN_MAX: 9,
+  NATURAL_WID_MIN: 5, NATURAL_WID_MAX: 9,
+  NATURAL_H_MIN: 6, NATURAL_H_MAX: 9,
+  NATURAL_SHELL_MIN: 2, NATURAL_SHELL_MAX: 3,
+  NATURAL_NORMAL_MIN: 2, NATURAL_NORMAL_MAX: 5,
+  NATURAL_BLOOD_MIN: 2, NATURAL_BLOOD_MAX: 3,
+  NATURAL_CREEPER_MIN: 1, NATURAL_CREEPER_MAX: 3,
+  NATURAL_DOOR_W: 2,         // 天然矿洞（地表石丘）门洞宽：玩家身高 1.8，门开 2 格高
+  SURFACE_SPAWN_RATIO: 0.75, // 玩家站在天然矿洞里时，补刷僵尸有多大比例落在洞内（其余刷玩家周围）
+  CAVE_NORMAL_CAP: 8,        // 单个天然矿洞里普通僵尸上限（防补刷无限堆积）
+  CAVE_BLOOD_CAP: 4,         // 单个天然矿洞里血尸上限
+  SPAWN_DIST: 48,            // 玩家离洞穴区块多近时把洞里的怪放出来
 };

@@ -4,7 +4,7 @@
  *  用法:
  *   const tomorrow = advanceDate(today);      // 自动跨月、12 月过完回 1 月
  *   const s = seasonOf(today);                // 'summer'
- *   hud.setDate(dateLabel(today));            // '☀️ 7月8日 · 夏季'
+ *   hud.setDate(dateLabel(today));            // '☀️ 7月8日 · 夏季 · 周三'
  */
 
 import { CALENDAR } from '../../config';
@@ -57,12 +57,6 @@ export function advanceDate(d: GameDate, days = 1): GameDate {
 /** "7月8日" */
 export const formatDate = (d: GameDate): string => `${d.month}月${d.day}日`;
 
-/** HUD 上那一行："☀️ 7月8日 · 夏季" */
-export const dateLabel = (d: GameDate): string => {
-  const s = seasonOf(d);
-  return `${SEASON_ICON[s]} ${formatDate(d)} · ${SEASON_CN[s]}`;
-};
-
 /** 一共过了多少天（以 1 月 1 日为第 0 天）：按天数算季节/成长时用得上 */
 export const dayOfYear = (d: GameDate): number => (d.month - 1) * CALENDAR.MONTH_DAYS + (d.day - 1);
 
@@ -71,6 +65,12 @@ export const weekdayOf = (d: GameDate): number => dayOfYear(d) % 7;
 export const isMonday = (d: GameDate): boolean => weekdayOf(d) === 0;
 /** 星期几中文名（HUD/商店提示用） */
 export const WEEKDAY_CN = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
+
+/** HUD 上那一行："☀️ 7月8日 · 夏季 · 周三" */
+export const dateLabel = (d: GameDate): string => {
+  const s = seasonOf(d);
+  return `${SEASON_ICON[s]} ${formatDate(d)} · ${SEASON_CN[s]} · ${WEEKDAY_CN[weekdayOf(d)]}`;
+};
 
 /** 存档里读出来的日期：缺字段或数字不合法就当没存过，回到开局日期 */
 export function normalizeDate(raw: unknown): GameDate {

@@ -1,7 +1,7 @@
 /** 联机送礼系统 — 同屏访岛的送礼物/收礼物/误伤结算（2026-10-29 从 Game.ts 抽出） */
 
 import { PVP } from '../../config';
-import { BLOCKS } from '../../world/blocks/Block';
+import { BLOCKS, COMPUTER } from '../../world/blocks/Block';
 import { GiveGift } from '../../ui/panels/GivePanel';
 import { NetClient } from '../../net/Client';
 import { Health } from '../../player/stats/Health';
@@ -63,6 +63,10 @@ export class GiftsSystem {
       if (n <= 0) { hud?.showMessage('岛币不够', 1.5); return false; }
       sent = this.ctx.net()?.sendVisitGive({ coins: n }) ?? false;
       if (sent) { this.ctx.addCoins(-n); hud?.showMessage(`送出 ${n} 岛币`, 1.5); }
+    } else if (gift.itemId === COMPUTER) {
+      // 礼物消息里只有"什么东西、几个"，带不上电脑编号：送出去对方拿到的是一台没开过机的新电脑，自己这台的存档也没了
+      hud?.showMessage('电脑不能送人：它上面的存档带不过去', 2.5);
+      return false;
     } else if (gift.itemId && gift.count && gift.count > 0) {
       const n = Math.min(Math.floor(gift.count), inv.countOf(gift.itemId));
       if (n <= 0) { hud?.showMessage('没有这个物品了', 1.5); return false; }

@@ -103,10 +103,7 @@ export function attachGameState(deps) {
     save.coins = st.coins;
     save.everCreative = st.ever_creative === 1;
     if (st.creative_blocked === 1) save.mode = 'survival'; // 家长禁用创造：强制生存
-    if (st.zombie_forced === 0 || st.zombie_forced === 1) {
-      save.zombieAttack = st.zombie_forced === 1;
-      save.zombieSpawn = st.zombie_forced === 1;
-    }
+    // 2026-12-18 起默认始终有怪物：不再用 zombie_forced 覆盖存档（旧字段保留在库里不再生效）
     return save;
   }
 

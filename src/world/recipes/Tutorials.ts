@@ -12,7 +12,9 @@ import {
   RAW_MEAT, RICE_SEED, ROLLER_SKATES, ROPE, RUBBER, FOOD_TABLE, SOUL_DYE, SOUL_FIRESTARTER,
   STAR_DYE_TABLE, STAR_FIRESTARTER, STAR_SHARD, STAR_WOOL, STICK, SWAMP_DEEP, SWAMP_LIGHT,
   SWAMP_MID, SWAMP_PHANTOM, SWORD_WOOD, TANK, TANK_BULLET, WATER_BUCKET, WOOD,
-  WOOL_IDS, WOOL_WHITE, COMPUTER, ENDLESS_BLOCK,
+  WOOL_IDS, WOOL_WHITE, COMPUTER, ENDLESS_BLOCK, ENDLESS_PICKAXE, TEA, TEA_HAY, TEA_LEAF, TEA_PLANT, LAVA, LAVA_BUCKET,
+  FISH_COD, MUSHROOM_SPORE, PUMPKIN_SEED, APPLE_SAP1,
+  CHIP, ICE, ICE_CREAM, ICE_CREAM_MACHINE, IRON_INGOT, RICE_GRAIN, SNOW,
 } from '../blocks/data';
 import { WHITE_RADISH } from '../economy/radish';
 import { RECIPES, SMELT, UNCRAFT } from './Recipes';
@@ -39,6 +41,11 @@ export const TUTORIALS: Tutorial[] = (() => {
   const swampRecipes = new Set([GLASS, GLASS_CONE, GLASS_BOTTLE, GLASS_BUCKET, POTION_POISON, POTION_PHANTOM, POTION_DEADLY, POTION_BREATH, DYE_DEEPGREEN]);
   const swampUncraft = new Set([GLASS, SWAMP_LIGHT, SWAMP_PHANTOM, SWAMP_DEEP]);
   const islandUncraft = new Set([PUMPKIN, PUMPKIN_SLICE, MELON, MELON_SLICE]);
+  // 排在整本手册最末尾的条目（2026-12-13 起）：老条目的编号一个都不动。
+  // 不能按配方顺序插（后面还跟着床/拆解/小知识那些手写条目），也不能 list.push（后面还排着沼泽那批）。
+  // 茶一族的两条配方走这里，茶和沙漠岩浆的说明接在它们后面
+  const tailRecipes = new Set([TEA_HAY, TEA]);
+  const tailEntries: Tutorial[] = [];
   for (const r of RECIPES) {
     // 7 种床的配方只差地毯颜色，合成一条讲清楚，不然手册里看着像重复
     if (BED_IDS.includes(r.out) || r.quiet) continue;
@@ -47,7 +54,7 @@ export const TUTORIALS: Tutorial[] = (() => {
     // 美食配方只能放在美食工作台上做（2026-10-28 起）
     const big = r.bench === 'food' ? '（要美食工作台）' : r.needs.length > 4 ? '（要 3×3 大合成台）' : '';
     const batch = r.scale ? '（放几个出几个）' : '';
-    (swampRecipes.has(r.out) ? swampEntries : list).push({
+    (swampRecipes.has(r.out) ? swampEntries : tailRecipes.has(r.out) ? tailEntries : list).push({
       text: `合成：${needs} → ${name(r.out)}×${r.outCount}${big}${batch}`,
       icon: r.out, needs: r.needs, cat: catOf(r.out), fest: festOf(r.needs),
     });
@@ -75,8 +82,8 @@ export const TUTORIALS: Tutorial[] = (() => {
   list.push({ text: `合成：${name(STAR_SHARD)}×1 + 任意羊毛×1 → ${name(STAR_WOOL)}×1`, icon: STAR_WOOL, cat: 'build' }); // 加在最后，别打乱存档里的方法顺序号
   list.push({ text: `使用：挑战房要 5×5 平地 + 上面全空才能放；对门按 M 交 10 生肉打 4 关，中途不许出来`, cat: 'misc' });
   // 种地两条：加在最后，别打乱存档里的方法顺序号
-  list.push({ text: `使用：拿着稻粒对水按 L 种水稻，半天长一截；黄了挖掉收 5~10 粒，吃一粒回半颗心`, icon: RICE_SEED, cat: 'food' });
-  list.push({ text: `使用：拿着胡萝卜对草地或泥土按 L 种地里；叶子底下露橙尖尖就是熟了，挖掉收 1~3 根，吃一根回 1 颗心`, icon: CARROT_SEED, cat: 'food' });
+  list.push({ text: `使用：拿着稻粒对水按 L 种水稻，半天长一截；黄了挖掉收 5~10 粒，吃一粒回半颗心`, icon: RICE_SEED, cat: 'method' });
+  list.push({ text: `使用：拿着胡萝卜对草地或泥土按 L 种地里；叶子底下露橙尖尖就是熟了，挖掉收 1~3 根，吃一根回 1 颗心`, icon: CARROT_SEED, cat: 'method' });
   list.push({ text: `掉落：打鸟掉生肉和羽毛——普通鸟掉 1~2 肉、虎皮鹦鹉掉 2 肉，一半概率掉同色羽毛；乌鸦必掉 1 肉 + 1 黑羽毛`, cat: 'misc' });
   list.push({ text: `使用：拿铁桶或玻璃瓶对水按 P 盛一格水，铁桶最多装 3 格、玻璃瓶只能装 1 格（数字就是水量）；对地面按 L 倒出一格`, icon: WATER_BUCKET, cat: 'small' });
   list.push({ text: `矿石：地下石头层约 5% 会生成煤矿，挖煤矿掉 1 个煤块；煤块能做煤条（3个合1）、煤炭（2个合1）和煤粉（1个拆3），做熔炉要用煤粉`, icon: COAL_CHUNK, cat: 'misc' });
@@ -106,9 +113,27 @@ export const TUTORIALS: Tutorial[] = (() => {
   // 绳索与美食工作台追加在最后，别打乱以前学会的方法编号
   list.push({ text: `使用：拿着${name(ROPE)}对准牛/猪/羊/鸟按 M 拴住，动物会跟着你走；再按 M 一次就放开（蒲公英驯服那套不受影响）`, icon: ROPE, cat: 'small' });
   list.push({ text: `使用：${name(FOOD_TABLE)}是独立的功能台——只能做美食配方，普通工作台做不了美食；它也做不了道具配方。只在自由岛能用，带不进大赛`, icon: FOOD_TABLE, cat: 'build' });
-  // 科技一族（2026-11-01 第二批）：电脑玩法 + 无尽方块出处，加在最后别打乱编号
-  list.push({ text: `使用：对${name(COMPUTER)}按 M 开机——黑屏过一秒蓝屏就能玩「躲避 TNT」：←→ 键左右躲黑色 TNT，被砸中就爆炸；撑过 120 秒进无尽模式，每多活 10 秒得 3 岛币。有客人同屏时蓝屏变 3 秒，对方也按 M 就是双人同屏玩`, icon: COMPUTER, cat: 'misc' });
-  list.push({ text: `掉落：挖石头有 0.01% 概率掉${name(ENDLESS_BLOCK)}，两个加一根木棍合成无尽之剑（攻击 2.5 倍、耐久无限永不磨损）`, icon: ENDLESS_BLOCK, cat: 'misc' });
+  // 科技一族（2026-11-01 第二批）：电脑玩法 + 无尽方块出处（2026-12-13 起是长在石头层里的，不再是挖石头随机掉），加在最后别打乱编号
+  // 2026-12-13 起电脑一台一份存档（各存各的植物大战僵尸进度），这句补在同一条里：条目编号不变
+  list.push({ text: `使用：对${name(COMPUTER)}按 M 开机——黑屏过一秒蓝屏就能玩「躲避 TNT」：←→ 键左右躲黑色 TNT，被砸中就爆炸；撑过 120 秒进无尽模式，每多活 10 秒得 3 岛币。有客人同屏时蓝屏变 3 秒，对方也按 M 就是双人同屏玩。开机菜单下半屏是「植物大战僵尸」：一台电脑一份存档，各存各的，新造的电脑打开是全新的；挖起来搬走，存档跟着电脑走；只能在自己的岛上玩`, icon: COMPUTER, cat: 'misc' });
+  list.push({ text: `出处：地下石头层里每 1000 块石头约有 1 块其实是${name(ENDLESS_BLOCK)}，和矿石一样看得见，挖下来就是它；两个加一根木棍合成无尽之剑（攻击 2.5 倍、耐久无限永不磨损）`, icon: ENDLESS_BLOCK, cat: 'misc' });
+  // 茶一族的两条说明：和上面的两条配方一起排在最末尾
+  tailEntries.push({ text: `掉落：草地上大约每 100 个草方块有 1 个顶上长着${name(TEA_PLANT)}（叶子比杂草宽、顶尖是颗嫩芽），挖掉得 2 个${name(TEA_LEAF)}；收购箱只收茶叶（1 个 = 1 岛币），压成${name(TEA_HAY)}或泡成${name(TEA)}以后就不收了`, icon: TEA_LEAF, cat: 'misc' });
+  tailEntries.push({ text: `使用：${name(TEA_HAY)}不挡人，人和怪都走得进去，但人在里面走得慢（移速减半）；${name(TEA)}按 E 喝，3 秒里每秒回 1 颗心`, icon: TEA_HAY, cat: 'misc' });
+  // 沙漠岩浆（2026-12-13 用户定：沙漠里不泡在水下的表层沙子 1% 本身就是岩浆）
+  tailEntries.push({ text: `地形：沙漠里不泡在水里、头顶露天的沙子，大约每 100 格有 1 格本身就是${name(LAVA)}；挖沙子还有 3% 的概率挖出底下藏着的一格。泡进去每秒扣 6 血，僵尸踩到每秒扣 3 血；拿铁桶对着岩浆按 P 舀成${name(LAVA_BUCKET)}，按 L 倒出来`, icon: LAVA, cat: 'misc' });
+  // —— 2026-12-18 新增：种植与驯服的方法，统一归到「方法」页；追加在最后别打乱老编号 ——
+  tailEntries.push({ text: `方法：拿着${name(TEA_LEAF)}对草地或泥土按 L 种下 → 茶苗，50 秒长成茶中苗，再过 190 秒长成${name(TEA_PLANT)}；苗/中苗挖掉返还 1 个茶叶，长成茶草后挖掉得 2 个茶叶`, icon: TEA_LEAF, cat: 'method' });
+  tailEntries.push({ text: `方法：拿着${name(MUSHROOM_SPORE)}等孢子对草地或泥土按 L 种下，10 秒后长出对应的蘑菇；玩家亲手种的蘑菇冬天也不会消失`, icon: MUSHROOM_SPORE, cat: 'method' });
+  tailEntries.push({ text: `方法：拿着树苗对草地或泥土按 L 种下，四周留够空位才会慢慢长成大树；椰子树苗只能种在沙滩（沙子）上`, icon: APPLE_SAP1, cat: 'method' });
+  tailEntries.push({ text: `方法：拿着${name(PUMPKIN_SEED)}或西瓜籽对草地或泥土按 L 种下，60 秒长一截，长成整颗南瓜/西瓜后挖掉就能收`, icon: PUMPKIN_SEED, cat: 'method' });
+  tailEntries.push({ text: `方法：拿着${name(FISH_COD)}或生小丑鱼对着猫按 M 喂它就能驯服小猫；驯服后按 M 在「原地等待」和「跟着走」之间切换`, icon: FISH_COD, cat: 'method' });
+  // 武器/镐改为装备栏第三格生效（2026-12-18 用户定），无尽之镐说明追加在最后别打乱编号
+  tailEntries.push({ text: `装备：所有剑和镐都要放在背包里小人旁边竖排的第 3 格（护腿位）才生效，拿在手上不管用——按 B 开背包挪进去；每次砍怪/挖方块磨 1 点耐久，用完就断（无尽之剑/无尽之镐耐久无限，永不磨损）`, icon: SWORD_WOOD, cat: 'equip' });
+  tailEntries.push({ text: `合成：${name(ENDLESS_BLOCK)}×3 + ${name(STICK)}×2 按金稿的 T 字形摆（上排三个无尽方块、中间列下面两个木棍）→ ${name(ENDLESS_PICKAXE)}；挖速是空手的 3.5 倍、耐久无限、收购箱不收，放装备栏第 3 格生效`, icon: ENDLESS_PICKAXE, cat: 'equip', needs: [[ENDLESS_BLOCK, 3], [STICK, 2]] });
+  // 火会蔓延 + 冰淇淋机（2026-12-18 用户定）：都追在末尾，别打乱老编号
+  tailEntries.push({ text: `使用：打火石点的火不再自己熄灭就完事——踩进普通红火每 1.5 秒掉半颗心，蓝灵火每 1 秒掉半颗心；火周围 3×3×3 里的草/木头/叶子/茶方块盯 5 秒也会烧起来（草先变泥土），木头能烧 50 秒、草 19 秒、叶子 7 秒、茶 9 秒，灵火烧得比红火快一半`, icon: COAL_FIRESTARTER, cat: 'method' });
+  tailEntries.push({ text: `合成：${name(CHIP)}×1 + ${name(IRON_INGOT)}×5 + ${name(ICE)}×1 + ${name(HYDROGEN)}×1 → ${name(ICE_CREAM_MACHINE)}；放地上对着按 M 开机，一格放${name(SNOW)}、一格放${name(RICE_GRAIN)}就出${name(ICE_CREAM)}，机器用不坏可以一直做；吃一个 +1 饥饿 +1 颗心`, icon: ICE_CREAM_MACHINE, cat: 'equip', needs: [[CHIP, 1], [IRON_INGOT, 5], [ICE, 1], [HYDROGEN, 1]] });
   // 兜底：说明文字一模一样的只留一条
-  return [...new Map([...list, ...swampEntries].map((t) => [t.text, t])).values()];
+  return [...new Map([...list, ...swampEntries, ...tailEntries].map((t) => [t.text, t])).values()];
 })();

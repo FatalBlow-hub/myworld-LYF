@@ -5,22 +5,24 @@ import { HUNGER, ISLAND_TYPES, LEGACY_ISLAND_MAP, pickIslandType, IslandType, SK
 import { Animal, AnimalKind } from '../entities/creatures/Animal';
 import { CharacterKind } from '../entities/creatures/Character';
 import { ItemDrop } from '../entities/objects/ItemDrop';
+import { FireSystem } from '../entities/objects/Fire';
+import type { FireSave } from '../entities/objects/Fire';
 import { spawnDrop } from '../entities/objects/drops';
 import { GameMode, Health } from '../player/stats/Health';
 import type { ShopQuota } from '../world/economy/shopLimits';
 import { Hunger } from '../player/stats/Hunger';
 import { Inventory } from '../player/Inventory';
 import { PlayerBody } from '../player/motion/Physics';
-import { AIR, FISH_ROD_USES, ROLLER_SKATES, Slots, Stack, SWORD_OF, WILLOW_BRANCH, WILLOW_LEAVES } from '../world/blocks/Block';
+import { ENDLESS_PICKAXE, FISH_ROD_USES, ROLLER_SKATES, Slots, Stack, SWORD_OF, WILLOW_BRANCH, WILLOW_LEAVES } from '../world/blocks/Block';
 import { FurnaceState, World } from '../world/World';
 import { SPORE_GROW_SECONDS, SPORE_PLANT_IDS } from '../world/terrain/mushrooms';
 import { Zombie, ZombieKind } from '../entities/mobs/Zombie';
-import { Warrior, WarriorTier } from '../entities/summons/Warrior';
-import { Archer, BowForm } from '../entities/summons/Archer';
+import { Creeper } from '../entities/mobs/Creeper';
 import { Tank } from '../entities/objects/Tank';
 import { GameDate, normalizeDate } from './loops/Calendar';
 import { Challenge, ChallengeSave } from './scenes/Challenge';
 import type { BlackMarketState } from '../world/economy/blackMarket';
+import type { PcSave } from './systems/PcSaves';
 
 /** 最多 3 个账号存档：blockworld-save-1 / -2 / -3 */
 export const MAX_SLOTS = 3;
@@ -52,10 +54,48 @@ function normalizeIslandType(raw: unknown): IslandType | null {
   return id in ISLAND_TYPES ? (id as IslandType) : null;
 }
 
+/** 小战士系统移除后要清掉的老物品编号：召唤蛋 252~254、小战士弓 317~319（编号保留不复用） */
+const REMOVED_ITEMS = new Set<number>([252, 253, 254, 317, 318, 319]);
+
+/** 清洗格子里的已移除物品（返回新数组，不改原存档对象） */
+function cleanSlots(slots: Slots | undefined): Slots {
+  if (!Array.isArray(slots)) return [];
+  return slots.map((s) => (s && REMOVED_ITEMS.has(s.id) ? null : s));
+}
+
+/** 老档清理（2026-12-18）：去掉小战士/弓箭手存档、僵尸开关旧字段、背包/箱子/熔炉/掉落里的召唤蛋和小战士弓 */
+function stripLegacySave(d: SaveData): SaveData {
+  const out = { ...d } as SaveData & Record<string, unknown>;
+  delete out.warriors;
+  delete out.archers;
+  delete out.zombieAttack;
+  delete out.zombieSpawn;
+  if (d.inv) {
+    out.inv = {
+      ...d.inv,
+      hotbar: cleanSlots(d.inv.hotbar),
+      storage: cleanSlots(d.inv.storage),
+      armor: cleanSlots(d.inv.armor),
+      waistbag: cleanSlots(d.inv.waistbag),
+      craftIn: cleanSlots(d.inv.craftIn),
+      craftBig: cleanSlots(d.inv.craftBig),
+      held: d.inv.held && REMOVED_ITEMS.has(d.inv.held.id) ? null : d.inv.held,
+    };
+  }
+  if (d.chests) {
+    out.chests = Object.fromEntries(Object.entries(d.chests).map(([k, v]) => [k, cleanSlots(v)]));
+  }
+  if (d.furnaces) {
+    out.furnaces = Object.fromEntries(Object.entries(d.furnaces).map(([k, f]) => [k, { ...f, slots: cleanSlots(f.slots) }]));
+  }
+  if (Array.isArray(d.drops)) out.drops = d.drops.filter((dr) => !REMOVED_ITEMS.has(dr.id));
+  return out;
+}
+
 /** 老版本存档升级成当前版本（现在只有 v1；老档缺的字段在这里补默认值） */
 export function migrateSave(d: SaveData): SaveData {
   const islandType = normalizeIslandType(d.islandType) ?? randomIslandType();
-  return {
+  return stripLegacySave({
     ...d,
     v: SAVE_VERSION,
     hunger: d.hunger ?? HUNGER.MAX,
@@ -67,7 +107,7 @@ export function migrateSave(d: SaveData): SaveData {
       ...d.body,
       boostMult: d.body.boostMult ?? 1,
     },
-  };
+  });
 }
 
 export interface SaveData {
@@ -112,10 +152,14 @@ export interface SaveData {
   playerMushrooms?: string[];
   chests: Record<string, Slots>;
   furnaces: Record<string, FurnaceState>;
+  /** 火：火焰位置/燃料方块耐久/蔓延计时（老档没有就当没点过火） */
+  fires?: FireSave;
+  /** 冰淇淋机的两格原料（key = "x,y,z"） */
+  machines?: Record<string, Slots>;
   animals: { kind: AnimalKind; x: number; y: number; z: number; woolId: number; hp: number; grow?: number; tamed?: boolean; waiting?: boolean; leashed?: boolean; feather?: number; cat?: number }[];
   /** 僵尸也存（旧存档没这字段就当没有）；kind = 哪种僵尸（旧字段 blood 还认） */
   zombies?: { x: number; y: number; z: number; hp: number; blood?: boolean; kind?: ZombieKind; leashed?: boolean }[];
-  drops: { id: number; count: number; x: number; y: number; z: number; age: number }[];
+  drops: { id: number; count: number; x: number; y: number; z: number; age: number; pc?: number }[];
   /** 已收集的制作方法下标（旧存档没这字段就当一条都没学） */
   learned?: number[];
   golden?: { learned?: number[]; tasks?: number[]; waterUses?: number };
@@ -127,31 +171,29 @@ export interface SaveData {
   shopQuota?: ShopQuota;
   /** 存的时候是不是暂停着 */
   paused?: boolean;
-  /** 僵尸攻击开关（旧存档没有就默认开着） */
-  zombieAttack?: boolean;
-  zombieSpawn?: boolean;
   /** 停在地上的坦克（旧存档没有就没坦克）；不存"正在开"，读档后人站在车外；ammo = 弹药舱剩几发 */
   tanks?: { x: number; y: number; z: number; yaw: number; ammo?: number }[];
   /** 挑战房：盖过的房子 + 打到第几关（旧存档没有就没盖过） */
   challenge?: ChallengeSave;
-  /** 小战士（保镖）：只存品质和位置，血量每次进游戏满血；打死的就不存了。
-   *  pending = 在大厅/副本岛召唤的（那会儿的坐标不属于本岛），回岛时放到出生点旁边 */
-  warriors?: { tier: WarriorTier; x: number; y: number; z: number; pending?: boolean }[];
-  /** 弓箭手哨兵（小战士弓召唤的）：只存形态/位置/岗位，回档满血；被打死的就不存了 */
-  archers?: { form: BowForm; x: number; y: number; z: number; postX: number; postY: number; postZ: number }[];
+  /** 天然矿洞里的苦力怕（位置；血量/点燃状态不存，回档重新站岗） */
+  creepers?: { x: number; y: number; z: number }[];
+  /** 已经放过怪的洞穴区块（"cx,cz"）：存档后不再重复刷怪 */
+  spawnedCaves?: string[];
   /** 黑色售卖机今天的货架（day = 游戏日键，item = 今天的货，null = 卖完了）；旧存档没有 = 明天开张 */
   blackMarket?: BlackMarketState;
-  /** 电脑小游戏「植物大战僵尸」已通关的最高关数（0=没打过；可选字段老档天然没有） */
+  /** 电脑小游戏「植物大战僵尸」：2026-12-13 起一台电脑一份存档（见 pcs）。这几个数 = 这个玩家历史最高通关数，只管通关奖励领过没有；老档里它们是当时的进度，归玩家更新后打开的第一台电脑（0=没打过；可选字段老档天然没有） */
   pvz?: number;
   pvzAlien?: number;
   pvzWild?: number;
-  /** 伦敦/西安世界通关数 */
+  /** 伦敦/西安/翡翠之城世界通关数 */
   pvzLondon?: number;
-  pvzXian?: number;
-  /** 通用解锁植物的阳光罐余额（选关界面领取植物用） */
+  pvzXian?: number; pvzJade?: number;
+  /** 阳光罐余额（选关界面领取植物用）；老档里的这个数读档后归第一台电脑认领 */
   pvzSun?: number;
-  /** 已领取的通用植物 kind 列表 */
-  pvzUnlocks?: string[];
+  /** 已领取的通用植物 kind 列表；pvzPick = 植物大战僵尸上一局带上的植物阵容（下一关默认照它带）。老档里的归第一台电脑认领 */
+  pvzUnlocks?: string[]; pvzPick?: string[];
+  /** 每台电脑的进度（电脑编号 → 进度）；老档没有 = 还没在更新后开过电脑 */
+  pcs?: Record<string, PcSave>;
 }
 
 /** 列出所有存在的账号存档（顺手把旧版单存档搬成 1 号账号） */
@@ -287,13 +329,13 @@ export function buildSave(g: {
   slot: number;
   inv: Inventory;
   world: World;
+  fires: FireSystem;
   animals: Animal[];
   zombies: Zombie[];
   drops: ItemDrop[];
   tanks: Tank[];
   challenge: Challenge;
-  warriors: Warrior[];
-  archers: Archer[];
+  creepers: Creeper[];
   learned: number[];
   golden: { learned: number[]; tasks: number[]; waterUses: number };
   paused: boolean;
@@ -303,17 +345,15 @@ export function buildSave(g: {
   shopQuota?: ShopQuota;
   /** 黑色售卖机今天的货架；不传就当还没开张 */
   blackMarket?: BlackMarketState;
-  zombieAttack: boolean;
-  zombieSpawn: boolean;
   /** 植物大战僵尸已通关数；不传就当 0 */
   pvzLevel?: number;
   pvzAlien?: number;
   pvzWild?: number;
   pvzLondon?: number;
-  pvzXian?: number;
-  /** 阳光罐余额与已领取的通用植物 */
+  pvzXian?: number; pvzJade?: number;
+  /** 阳光罐余额与已领取的通用植物；pcs = 每台电脑的进度（不传 = 还没开过电脑） */
   pvzSun?: number;
-  pvzUnlocks?: string[];
+  pvzUnlocks?: string[]; pvzPick?: string[]; pcs?: Record<string, PcSave>;
 }): SaveData {
   return {
     v: SAVE_VERSION,
@@ -344,15 +384,15 @@ export function buildSave(g: {
     playerMushrooms: g.world.exportPlayerMushrooms(),
     chests: Object.fromEntries(g.world.chests),
     furnaces: Object.fromEntries(g.world.furnaces),
+    fires: g.fires.serialize(),
+    machines: Object.fromEntries(g.world.machines),
     animals: g.animals.map((a) => ({ kind: a.kind, x: a.x, y: a.y, z: a.z, woolId: a.woolId, hp: a.hp, grow: a.growT, tamed: a.tamed, waiting: a.waiting, leashed: a.leashed, feather: a.feather, cat: a.catColor || undefined })),
     // 挑战房的怪（noLoot）不走僵尸存档——它们由 challenge 字段自己恢复，存两份会刷双倍
     zombies: g.zombies.filter((z) => !z.noLoot).map((z) => ({ x: z.x, y: z.y, z: z.z, hp: z.hp, kind: z.kind === 'normal' ? undefined : z.kind, leashed: z.leashed || undefined })),
-    drops: g.drops.map((d) => ({ id: d.itemId, count: d.count, x: d.x, y: d.y, z: d.z, age: d.age })),
+    drops: g.drops.map((d) => ({ id: d.itemId, count: d.count, x: d.x, y: d.y, z: d.z, age: d.age, pc: d.pc })),
     tanks: g.tanks.map((t) => ({ x: t.x, y: t.y, z: t.z, yaw: t.yaw, ammo: t.ammo })),
-    warriors: g.warriors.filter((w) => !w.dead).map((w) => ({ tier: w.tier, x: w.x, y: w.y, z: w.z })),
-    archers: g.archers.filter((a) => !a.dead).map((a) => ({
-      form: a.form, x: a.x, y: a.y, z: a.z, postX: a.postX, postY: a.postY, postZ: a.postZ,
-    })),
+    creepers: g.creepers.filter((c) => !c.dead).map((c) => ({ x: c.x, y: c.y, z: c.z })),
+    spawnedCaves: g.world.exportSpawnedCaves(),
     challenge: g.challenge.serialize(),
     learned: g.learned,
     golden: g.golden,
@@ -361,30 +401,18 @@ export function buildSave(g: {
     date: { ...g.date },
     shopQuota: g.shopQuota,
     blackMarket: g.blackMarket,
-    zombieAttack: g.zombieAttack,
-    zombieSpawn: g.zombieSpawn,
     pvz: g.pvzLevel ?? 0, pvzAlien: g.pvzAlien ?? 0, pvzWild: g.pvzWild ?? 0,
-    pvzLondon: g.pvzLondon ?? 0, pvzXian: g.pvzXian ?? 0,
-    pvzSun: g.pvzSun ?? 0, pvzUnlocks: g.pvzUnlocks ?? [],
+    pvzLondon: g.pvzLondon ?? 0, pvzXian: g.pvzXian ?? 0, pvzJade: g.pvzJade ?? 0,
+    pvzSun: g.pvzSun ?? 0, pvzUnlocks: g.pvzUnlocks ?? [], pvzPick: g.pvzPick ?? [], pcs: g.pcs,
   };
-}
-
-/** 大厅/副本岛召唤的小战士没有本岛坐标：回岛时在出生点附近找两格空气把它放出来 */
-function pendingWarriorSpot(world: World, spawn: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
-  const x = Math.floor(spawn.x), z = Math.floor(spawn.z);
-  for (let dy = 0; dy <= 4; dy++) {
-    const y = Math.floor(spawn.y) + dy;
-    if (world.getBlock(x, y, z) === AIR && world.getBlock(x, y + 1, z) === AIR) return { x: x + 0.5, y, z: z + 0.5 };
-  }
-  return { x: spawn.x, y: spawn.y, z: spawn.z };
 }
 
 /** 还原：把存档里的东西一件件摆回去；返回出生点和选中的格子由调用方接 */
 export function applySave(
   d: SaveData,
-  into: { inv: Inventory; health: Health; hunger: Hunger; world: World; scene: THREE.Scene; animals: Animal[]; zombies: Zombie[]; drops: ItemDrop[]; tanks: Tank[]; challenge: Challenge; warriors: Warrior[]; archers: Archer[] },
-): { spawn: { x: number; y: number; z: number }; slot: number; learned: number[]; golden?: SaveData['golden']; paused: boolean; dayTime: number; date: GameDate; shopQuota: ShopQuota | undefined; blackMarket: BlackMarketState | undefined; zombieAttack: boolean; zombieSpawn: boolean; islandType: IslandType; everCreative: boolean; coins: number; pvz: number | undefined; pvzAlien?: number; pvzWild?: number; pvzLondon?: number; pvzXian?: number; pvzSun?: number; pvzUnlocks?: string[] } {
-  const { inv, health, hunger, world, scene, animals, zombies, drops, tanks, challenge, warriors, archers } = into;
+  into: { inv: Inventory; health: Health; hunger: Hunger; world: World; fires: FireSystem; scene: THREE.Scene; animals: Animal[]; zombies: Zombie[]; creepers: Creeper[]; drops: ItemDrop[]; tanks: Tank[]; challenge: Challenge },
+): { spawn: { x: number; y: number; z: number }; slot: number; learned: number[]; golden?: SaveData['golden']; paused: boolean; dayTime: number; date: GameDate; shopQuota: ShopQuota | undefined; blackMarket: BlackMarketState | undefined; islandType: IslandType; everCreative: boolean; coins: number; pvz: number | undefined; pvzAlien?: number; pvzWild?: number; pvzLondon?: number; pvzXian?: number; pvzJade?: number; pvzSun?: number; pvzUnlocks?: string[]; pvzPick?: string[]; pcs?: Record<string, PcSave> } {
+  const { inv, health, hunger, world, fires, scene, animals, zombies, creepers, drops, tanks, challenge } = into;
   const copy = (dst: Slots, src: Slots) => src.forEach((s, i) => { dst[i] = s; });
   copy(inv.hotbar, d.inv.hotbar);
   copy(inv.storage, d.inv.storage);
@@ -402,12 +430,13 @@ export function applySave(
   for (const slots of [inv.hotbar, inv.storage, inv.armor, inv.craftIn, inv.craftBig]) {
     slots.forEach(normalizeSkates);
   }
-  normalizeSkates(inv.held);
+  normalizeSkates(inv.held); inv.splitOverfull(); // 后者：老档里摞在一起的电脑拆成一台一格（2026-12-13 起电脑一格一台、各存各的）
   // 剑的耐久归位：JSON 存不住 Infinity（无尽之剑存下来变 null），读档时按剑种补回满耐久；
   // 鱼竿同理（2026-12-05 起一根一格、各带耐久）：老档里没记耐久的鱼竿补满
   const normalizeSword = (stack: Stack | null) => {
     if (stack && stack.id in SWORD_OF && stack.durability == null) stack.durability = SWORD_OF[stack.id].uses;
     if (stack && stack.id in FISH_ROD_USES && stack.durability == null) stack.durability = FISH_ROD_USES[stack.id];
+    if (stack && stack.id === ENDLESS_PICKAXE && stack.durability == null) stack.durability = Infinity; // 无尽之镐：JSON 存不住 Infinity，读档补回
   };
   for (const slots of [inv.hotbar, inv.storage, inv.armor, inv.craftIn, inv.craftBig]) {
     slots.forEach(normalizeSword);
@@ -423,13 +452,17 @@ export function applySave(
   health.oxygen = d.oxygen;
   hunger.value = Math.min(HUNGER.MAX, Math.max(0, d.hunger ?? HUNGER.MAX));
   hunger.enabled = d.hungerOn ?? false;
+  world.applySpawnedCaves(d.spawnedCaves ?? []);
   world.applyDiffs(d.chunks);
   world.applyMeta(d.meta);
   // 玩家亲手种的蘑菇：位置认回来（入冬清场时留下）；还没长成的孢子苗重新计时，接着长
   world.applyPlayerMushrooms(d.playerMushrooms ?? []);
   world.resumeSpores(SPORE_PLANT_IDS, SPORE_GROW_SECONDS);
+  world.resumeTea(); // 茶苗/茶中苗重新计时，接着长
   for (const [k, v] of Object.entries(d.chests)) world.chests.set(k, v);
   for (const [k, v] of Object.entries(d.furnaces)) world.furnaces.set(k, v);
+  for (const [k, v] of Object.entries(d.machines ?? {})) world.machines.set(k, v);
+  fires.restore(world, d.fires); // 火焰与正在烧的方块耐久回到读档时的状态
   for (const a of d.animals) {
     const an = new Animal(a.kind, a.x, a.y, a.z, a.woolId, a.feather ?? 0, a.cat ?? 0);
     an.hp = a.hp;
@@ -453,7 +486,7 @@ export function applySave(
   }
   for (const dr of d.drops) {
     if (dr.id === WILLOW_BRANCH) dr.id = WILLOW_LEAVES; // 地上散落的柳条也换成柳树叶
-    const it = spawnDrop({ scene, drops }, dr.id, dr.count, dr.x, dr.y, dr.z);
+    const it = spawnDrop({ scene, drops }, dr.id, dr.count, dr.x, dr.y, dr.z, dr.pc);
     it.age = dr.age;
   }
   for (const t of d.tanks ?? []) {
@@ -464,32 +497,24 @@ export function applySave(
     scene.add(tk.group);
   }
   challenge.restore(d.challenge); // 挑战房：房子认回来，打到一半接着打
-  // 小战士：只认品质和位置，血是满的（死掉的没存进来）
-  for (const w of d.warriors ?? []) {
-    const spot = w.pending ? pendingWarriorSpot(world, d.spawn) : { x: w.x, y: w.y, z: w.z };
-    const warrior = new Warrior(w.tier, spot.x, spot.y, spot.z);
-    warriors.push(warrior);
-    scene.add(warrior.group);
-  }
-  // 弓箭手哨兵：形态/位置/岗位认回来，血是满的（被打死的没存进来）
-  for (const a of d.archers ?? []) {
-    const archer = new Archer(a.form, a.x, a.y, a.z);
-    archer.goTo(a.postX, a.postY, a.postZ);
-    archers.push(archer);
-    scene.add(archer.group);
+  // 苦力怕：只认位置，回档满血重新站岗
+  for (const c of d.creepers ?? []) {
+    const cr = new Creeper(c.x, c.y, c.z);
+    creepers.push(cr);
+    scene.add(cr.group);
   }
   return {
     spawn: { ...d.spawn }, slot: d.slot, learned: d.learned ?? [], golden: d.golden,
-    paused: d.paused ?? false, dayTime: d.dayTime ?? 0, date: normalizeDate(d.date), zombieAttack: d.zombieAttack ?? true, zombieSpawn: (d.zombieSpawn ?? true) && (d.zombieAttack ?? true), // 攻击关着的存档不许带着僵尸生成
+    paused: d.paused ?? false, dayTime: d.dayTime ?? 0, date: normalizeDate(d.date),
     shopQuota: d.shopQuota,
     blackMarket: d.blackMarket,
     pvz: d.pvz,
     pvzAlien: d.pvzAlien,
     pvzWild: d.pvzWild,
     pvzLondon: d.pvzLondon,
-    pvzXian: d.pvzXian,
+    pvzXian: d.pvzXian, pvzJade: d.pvzJade,
     pvzSun: d.pvzSun,
-    pvzUnlocks: d.pvzUnlocks,
+    pvzUnlocks: d.pvzUnlocks, pvzPick: d.pvzPick, pcs: d.pcs,
     islandType: normalizeIslandType(d.islandType) ?? randomIslandType(),
     everCreative: Boolean(d.everCreative || d.mode === 'creative'),
     coins: d.coins ?? 0,

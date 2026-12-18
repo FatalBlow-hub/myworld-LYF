@@ -2,16 +2,12 @@
 
 /** 商店：售卖机买价与收购箱规则（单位：岛币，可以带小数） */
 export const SHOP = {
-  EGG_PRICE: 20,        // 特殊物品售卖机：小战士召唤蛋买价
-  EGG_SELL: 10,         // 收购箱：还没孵化的蛋（三档同价）
-  EGG_ROLL: [0.8, 0.19, 0.01] as const, // 买蛋抽品质概率：普通 / 高级 / 绝世
   DRINK_SELL_MULT: 0.5, // 收购箱收饮料 = 买价 × 0.5
   /** 杂货铺限量：每个账号每天对每种基础货只能买 1 个（独立模块见 world/shopLimits.ts） */
   STORE_STOCK: 1,
-  /** 黑色售卖机（2026-10-24 设定）：每天三选一，黑色木镐 / 黑颜料(4) / 小战士弓(25) */
+  /** 黑色售卖机（2026-12-18 起小战士弓移除）：每天二选一，黑色木镐 / 黑颜料(4) */
   BLACK_PICKAXE_PRICE: 10, // 黑色木镐：挖 30 块 ×1.75 速（设定没给价，先定 10，要改动这里）
   BLACK_DYE_PRICE: 4,      // 黑颜料
-  BLACK_BOW_PRICE: 25,     // 小战士弓三形态同价
   SKIN_PRISMARINE_PRICE: 70, // 特殊物品售卖机：海晶史蒂夫皮肤（买一次永久解锁）
   SKIN_ENDER_PRICE: 85,      // 特殊物品售卖机：末影史蒂夫皮肤（买一次永久解锁）
   SKIN_BLOODMOON_PRICE: 56,  // 特殊物品售卖机：血月史蒂夫皮肤（买一次永久解锁）
@@ -188,9 +184,6 @@ export const SELL_PRICE: Record<number, { coins: number; per: number }> = {
   399: { coins: 12.5, per: 1 },  // 金色钓鱼竿
   316: { coins: 5, per: 1 },     // 黑色木镐
   218: { coins: 5, per: 1 },     // 金稿子
-  317: { coins: 5, per: 1 },     // 小战士弓
-  318: { coins: 10, per: 1 },    // 小战士火弓
-  319: { coins: 10, per: 1 },    // 小战士冰弓
   129: { coins: 66.25, per: 1 }, // 坦克
   // 腰包一律 1，金色腰包 7
   185: { coins: 1, per: 1 }, 186: { coins: 1, per: 1 }, 187: { coins: 1, per: 1 },
@@ -225,6 +218,8 @@ export const SELL_PRICE: Record<number, { coins: number; per: number }> = {
   364: { coins: 0.5, per: 1 },   // 装饰珠子·红
   365: { coins: 0.5, per: 1 },   // 装饰珠子·黄
   366: { coins: 0.5, per: 1 },   // 装饰珠子·蓝
+  // —— 茶（2026-12-13 用户定）：只收茶叶，1 个 = 1 岛币；用它做的干茶草方块和茶都不收（不进这张表就卖不了）——
+  408: { coins: 1, per: 1 },     // 茶叶
 };
 
 

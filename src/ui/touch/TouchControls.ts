@@ -1,5 +1,5 @@
 /** 触屏控制 — 手机/平板上显示的虚拟按键：左下摇杆管走路转向，右边按钮管挖/放/跳，
- *  顶上小按钮管 书/存/家/尸/停。所有按钮最终都喂给 Controller，跟键盘按一样 */
+ *  顶上小按钮管 书/存/家/三/停（「三」= 切换第三/第一视角）。所有按钮最终都喂给 Controller，跟键盘按一样 */
 
 import { Action, PLAYER, TOUCH } from '../../config';
 import { Controller } from '../../player/motion/Controller';
@@ -51,7 +51,7 @@ export class TouchControls {
         <button class="tbtn sm" data-act="save">存</button>
         <button class="tbtn sm" data-act="respawn">家</button>
         <button class="tbtn sm" data-act="hall">厅</button>
-        <button class="tbtn sm" data-act="toggleZombieSpawn">尸</button>
+        <button class="tbtn sm" data-act="toggleView">三</button>
         <button class="tbtn sm" data-act="settings">设</button>
         <button class="tbtn sm" data-act="pause">停</button>
       </div>
@@ -152,12 +152,6 @@ export class TouchControls {
   setFlying(flying: boolean): void {
     const btn = this.rootEl?.querySelector<HTMLElement>('[data-act="descend"]');
     if (btn) btn.style.display = flying ? '' : 'none';
-  }
-
-  /** 僵尸攻击关着就不显示「尸」：生成开关跟着攻击走，不能单独调，点不开的按钮不如藏起来 */
-  setZombieSpawnVisible(on: boolean): void {
-    const btn = this.rootEl?.querySelector<HTMLElement>('[data-act="toggleZombieSpawn"]');
-    if (btn) btn.style.display = on ? '' : 'none';
   }
 
   /** 把视角板上攒下的拖动加到玩家朝向上（每帧、在 stepPhysics 之前调一次） */

@@ -10,7 +10,7 @@ import { PlayerBody, collidesAABB } from '../../player/motion/Physics';
 import { hurtPlayer } from '../../player/stats/damage';
 import { Hud } from '../../ui/hud/Hud';
 import {
-  DANDELION, GLASS_BOTTLE, GLOW_SHROOM, MUSHROOM_RED, PICKLE_BARREL,
+  DANDELION, FISH_CLOWN, FISH_COD, GLASS_BOTTLE, GLOW_SHROOM, MUSHROOM_RED, PICKLE_BARREL,
   POTION_BREATH, POTION_DEADLY, POTION_IDS, POTION_PHANTOM, POTION_POISON,
 } from '../../world/blocks/Block';
 import { POTION_ICE } from '../../world/recipes/GoldenItems';
@@ -99,8 +99,12 @@ export class Survival {
       // 2026-10-23 新吃食的附加效果：缓慢回血 / 挖掘加速 / 方向反转 / 柔光照明 / 解毒
       const notes: string[] = [];
       if (fx.slowHeal) {
-        health.slowHeal(fx.slowHeal.seconds, fx.slowHeal.hp);
-        notes.push(`${fx.slowHeal.seconds} 秒里慢慢回 ${fx.slowHeal.hp} 血`);
+        const heal = fx.slowHeal;
+        health.slowHeal(heal.seconds, heal.hp, heal.step ?? 1);
+        // 按整颗心跳的（茶）直接说每秒回几颗心；半颗心慢慢攒的照旧报血
+        notes.push(heal.step
+          ? `${heal.seconds} 秒里每秒回 ${heal.hp / heal.seconds / heal.step} 颗心`
+          : `${heal.seconds} 秒里慢慢回 ${heal.hp} 血`);
       }
       if (fx.hasteSeconds) {
         body.hasteT = Math.max(body.hasteT, fx.hasteSeconds);
@@ -215,25 +219,34 @@ export class Survival {
     body.fellFrom = body.y;
   }
 
-  /** 对羊按 M：没驯服就拿蒲公英喂它（吃 1 朵）；驯过了就在"原地等待"和"跟着走"之间切换 */
-  useSheep(sheep: Animal): void {
+  /** 对羊/猫按 M：羊用蒲公英驯服；猫用生鳕鱼或生小丑鱼驯服；驯过了就在"原地等待"和"跟着走"之间切换 */
+  useAnimal(animal: Animal): void {
     const { inventory, hud } = this.d;
-    if (!sheep.tamed) {
+    const isCat = animal.kind === 'cat';
+    if (!animal.tamed) {
       const s = inventory.hotbar[this.d.slot()];
-      if (s?.id === DANDELION) {
+      const ok = isCat ? (s?.id === FISH_COD || s?.id === FISH_CLOWN) : s?.id === DANDELION;
+      if (ok) {
         if (!inventory.infinite) {
-          s.count--;
-          if (s.count <= 0) inventory.hotbar[this.d.slot()] = null;
+          s!.count--;
+          if (s!.count <= 0) inventory.hotbar[this.d.slot()] = null;
         }
-        sheep.tamed = true;
-        hud.showMessage('驯服成功！它会跟着你，按 M 让它原地等待');
+        animal.tamed = true;
+        animal.waiting = false;
+        hud.showMessage(isCat
+          ? '驯服成功！小猫会跟着你，按 M 让它原地等待'
+          : '驯服成功！它会跟着你，按 M 让它原地等待');
       } else {
-        hud.showMessage('拿着蒲公英对着羊按 M 就能驯服它');
+        hud.showMessage(isCat
+          ? '拿着鳕鱼或小丑鱼对着猫按 M 就能驯服它'
+          : '拿着蒲公英对着羊按 M 就能驯服它');
       }
       return;
     }
-    sheep.waiting = !sheep.waiting;
-    hud.showMessage(sheep.waiting ? '羊在原地等你' : '羊跟上来了');
+    animal.waiting = !animal.waiting;
+    hud.showMessage(isCat
+      ? (animal.waiting ? '小猫在原地等你' : '小猫跟上来了')
+      : (animal.waiting ? '羊在原地等你' : '羊跟上来了'));
   }
 
   /** 拿绳索对动物按 M：没拴住就拴上（动物跟着玩家走），拴住了就放开 */
