@@ -808,7 +808,7 @@ export class Game {
   private toggleView(): void {
     this.viewMode = this.viewMode === 'third' ? 'first' : 'third';
     if (this.selfModel) this.selfModel.group.visible = this.viewMode === 'third';
-    this.hud?.showMessage(this.viewMode === 'third' ? '第三视角（固定机位）' : '第一视角', 1.5);
+    this.hud?.showMessage(this.viewMode === 'third' ? '第三视角（固定机位 · 1219-B）' : '第一视角', 1.5);
   }
 
   /** 只改人物形象也要落盘：在自己岛上就整档存，在大厅/副本岛就只把人物字段写回本岛存档——
@@ -940,7 +940,10 @@ export class Game {
       this.selfModel.group.position.set(body.x, body.y, body.z);
       this.selfModel.group.rotation.y = body.yaw; // 模型正面朝 -z，跟玩家实际朝向一致，转身照常转
       this.selfModel.update(dt);
-      if (this.viewYaw === null) this.viewYaw = body.yaw; // 首帧锁定相机朝向：展示玩家正面
+      if (this.viewYaw === null) {
+        this.viewYaw = body.yaw; // 首帧锁定相机朝向：展示玩家正面，之后不再随转身变
+        this.hud?.showMessage('第三视角：固定镜头 · 转身可见（新版 1219-B）', 4);
+      }
       const fx = -Math.sin(this.viewYaw), fz = -Math.cos(this.viewYaw);
       const tx = body.x, ty = body.y + 1.0, tz = body.z;
       const camY = body.y + 1.35;
