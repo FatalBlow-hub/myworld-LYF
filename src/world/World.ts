@@ -9,7 +9,7 @@ import { SMELT } from './recipes/Recipes';
 import { Chunk } from './Chunk';
 import { MUSHROOM_LIKE_IDS } from './terrain/mushrooms';
 import { generateChunk } from './terrain/TerrainGen';
-import type { CavePlan } from './terrain/caves';
+import { inCavePlan, type CavePlan } from './terrain/caves';
 
 export interface FurnaceState {
   /** [0]=放进来的料，[1]=烧好的成品 */
@@ -124,13 +124,26 @@ export class World {
 
   /** 玩家当前是否站在天然矿洞（地表石丘）的空腔/门口里；返回所在洞穴规划，否则 null */
   naturalCaveAt(px: number, py: number, pz: number): CavePlan | null {
-    const chunk = this.getChunk(Math.floor(px / CHUNK.SIZE), Math.floor(pz / CHUNK.SIZE));
-    const plan = chunk?.cave;
-    if (!plan || plan.kind !== 'natural') return null;
-    const inside = px >= plan.x0 - 1 && px <= plan.x0 + plan.len
-      && pz >= plan.z0 - 1 && pz <= plan.z0 + plan.wid
-      && py >= plan.y0 - 1 && py <= plan.y0 + plan.hgt;
-    return inside ? plan : null;
+    const plan = this.caveAt(px, py, pz);
+    return plan && plan.kind === 'natural' ? plan : null;
+  }
+
+  /** 这个位置在哪个洞穴（天然矿洞 / 僵尸洞穴都算）的空腔里；不在洞里返回 null。
+   *  洞穴都不会跨区块，所以只看它自己所在的区块 */
+  caveAt(x: number, y: number, z: number): CavePlan | null {
+    const plan = this.getChunk(Math.floor(x / CHUNK.SIZE), Math.floor(z / CHUNK.SIZE))?.cave;
+    return plan && inCavePlan(plan, x, y, z) ? plan : null;
+  }
+
+  /** 玩家附近的天然矿洞规划（按洞穴区块中心量距离，和 takeNearbyCaveSpawns 同一把尺子）：天然矿洞持续刷怪用 */
+  naturalCavesNear(px: number, pz: number, dist: number): CavePlan[] {
+    const out: CavePlan[] = [];
+    for (const chunk of this.chunks.values()) {
+      const plan = chunk.cave;
+      if (!plan || plan.kind !== 'natural') continue;
+      if (Math.hypot((plan.cx + 0.5) * CHUNK.SIZE - px, (plan.cz + 0.5) * CHUNK.SIZE - pz) <= dist) out.push(plan);
+    }
+    return out;
   }
 
   /** 存档：已经放过怪的洞穴区块 */
@@ -561,7 +574,9 @@ export class World {
   }
 
   /** 悬空的液体往下流：70% 概率源头留着、下面多一格（液体变多）；30% 整格挪下去。
-   *  只往下流不往旁边流——水和五种泽液都走这一套 */
+   *  只往下流不往旁边流——水和五种泽液都走这一套。
+   *  例外（2026-12-19 用户定：一个水就是一格水，放了就没了）：玩家从背包里倒出来 / 放下去的那一格
+   *  （方块 meta 记着 WATER_FLOW.FINITE_MARK）不参与上面的抽签，悬空时一律整格挪下去、不会变多 */
   flowWater(): void {
     // 先复制一份再处理：流出来的新液体要等下一轮才继续流，瀑布是一格一格长出来的
     for (const key of [...this.wetQueue]) {
@@ -571,11 +586,13 @@ export class World {
       // 状态可能已经变了（被人填上或流走了），不再悬空就跳过；岩浆把水挤掉也能沉
       const below = this.getBlock(x, y - 1, z);
       if (!isLiquid(id) || below !== AIR) continue;
-      if (Math.random() < WATER_FLOW.GROW) {
+      const finite = this.getMeta(x, y, z) === WATER_FLOW.FINITE_MARK; // 这格是玩家倒出来的那一格
+      if (!finite && Math.random() < WATER_FLOW.GROW) {
         this.setBlock(x, y - 1, z, id); // 直接下流：下面多一格同样的液体，源头还在
       } else {
         this.setBlock(x, y, z, AIR);    // 整体下流：上面的液体挪到下面
         this.setBlock(x, y - 1, z, id);
+        if (finite) this.setMeta(x, y - 1, z, WATER_FLOW.FINITE_MARK); // 挪到底下的还是那一格，记号跟着走
       }
       // 新液体如果还悬着，setBlock 会顺手把它登记回队列，下一轮接着流
     }

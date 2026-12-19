@@ -1,13 +1,13 @@
-/** 背包 — 格子制：快捷栏 9 格 + 储物 27 格 + 装备 4 格 + 合成 2×2，鼠标捏着东西搬来搬去 */
+/** 背包 — 格子制：快捷栏 9 格 + 储物 27 格 + 装备 5 格 + 合成 2×2，鼠标捏着东西搬来搬去 */
 
-import { BLACK_PICK, SKATES, STACK_MAX } from '../config';
-import { BLACK_PICKAXE, COMPUTER, ENDLESS_PICKAXE, FISH_ROD_USES, LIQUID_FILL, ROLLER_SKATES, Slots, Stack, SWORD_OF, WAISTBAG_CAPACITY, WAISTBAG_SLOT, isWaistbag, liquidCapOf } from '../world/blocks/Block';
+import { ARMOR, BLACK_PICK, SKATES, STACK_MAX } from '../config';
+import { ARMOR_HP, BLACK_PICKAXE, COMPUTER, ENDLESS_PICKAXE, FISH_ROD_USES, LIQUID_FILL, ROLLER_SKATES, Slots, Stack, SWORD_OF, WAISTBAG_CAPACITY, WAISTBAG_SLOT, isArmor, isWaistbag, isWornArmor, liquidCapOf } from '../world/blocks/Block';
 
-/** 一格最多叠几个：液体容器装的是"格数"（瓶 1 格、桶 3 格）；轮滑鞋/黑色木镐/剑/钓鱼竿/腰包独占一格，耐久另外记录；
+/** 一格最多叠几个：液体容器装的是"格数"（瓶 1 格、桶 3 格）；轮滑鞋/黑色木镐/剑/钓鱼竿/腰包/盔甲独占一格，耐久另外记录；
  *  电脑也独占一格（2026-12-13 起）：一台电脑一个编号、各存各的，摞在一起就分不清谁是谁了 */
 export function stackMaxFor(id: number): number {
   if (id in LIQUID_FILL) return liquidCapOf(LIQUID_FILL[id].bucket);
-  if (id === ROLLER_SKATES || id === BLACK_PICKAXE || id === ENDLESS_PICKAXE || id === COMPUTER || id in SWORD_OF || id in FISH_ROD_USES || isWaistbag(id)) return 1;
+  if (id === ROLLER_SKATES || id === BLACK_PICKAXE || id === ENDLESS_PICKAXE || id === COMPUTER || id in SWORD_OF || id in FISH_ROD_USES || isWaistbag(id) || isArmor(id)) return 1;
   return STACK_MAX;
 }
 import { CraftMatch } from '../world/recipes/Recipes';
@@ -16,10 +16,12 @@ import { GameMode } from './stats/Health';
 export type { Slots, Stack };
 
 function newStack(id: number, count: number, durability?: number, pc?: number): Stack {
-  // 轮滑鞋按摔倒次数记耐久；黑色木镐按挖掉的方块数记耐久（挖满 30 个就没了）；剑按还能砍几刀记；鱼竿按还能钓几条记
+  // 轮滑鞋按摔倒次数记耐久；黑色木镐按挖掉的方块数记耐久（挖满 30 个就没了）；剑按还能砍几刀记；鱼竿按还能钓几条记；
+  // 盔甲按还剩多少血记（2026-12-19，满血见 ARMOR_HP；无尽盔甲 Infinity）
   if (id === ROLLER_SKATES) return { id, count, durability: durability ?? SKATES.MAX_FALLS };
   if (id === BLACK_PICKAXE) return { id, count, durability: durability ?? BLACK_PICK.USES };
   if (id === ENDLESS_PICKAXE) return { id, count, durability: Infinity };
+  if (id in ARMOR_HP) return { id, count, durability: durability ?? ARMOR_HP[id] };
   const sword = SWORD_OF[id];
   if (sword) return { id, count, durability: durability ?? sword.uses };
   const rod = FISH_ROD_USES[id];
@@ -30,7 +32,9 @@ function newStack(id: number, count: number, durability?: number, pc?: number): 
 export class Inventory {
   readonly hotbar: Slots = Array(9).fill(null);   // 快捷栏（手上拿的）
   readonly storage: Slots = Array(27).fill(null); // 储物格 3×9
-  readonly armor: Slots = Array(4).fill(null);    // 装备栏：头盔、腰包、护腿、靴子
+  /** 装备栏（按存档下标）：0 头盔、1 腰包、2 武器、3 靴子、4 盔甲。2026-12-19 加盔甲时加在最后，老存档（4 格）读进来直接能用；
+   *  面板上从上往下怎么排见 Panel 的 ARMOR_ORDER（盔甲显示在第二格） */
+  readonly armor: Slots = Array(5).fill(null);
   readonly waistbag: Slots = Array(10).fill(null); // 腰包最多 10 格，容量由装备的腰包决定
   readonly craftIn: Slots = Array(4).fill(null);  // 合成 2×2（背包面板里那个小的）
   readonly craftBig: Slots = Array(9).fill(null); // 工作台 3×3（对着工作台按 M）
@@ -47,6 +51,11 @@ export class Inventory {
    *  2026-12-18 用户定：剑和镐必须放这里才生效，拿在手上（快捷栏）不管用。 */
   get weapon(): Stack | null {
     return this.armor[2];
+  }
+
+  /** 身上穿的盔甲（铁/金/无尽）；没穿返回 null。怪物打玩家时先扣它的血，见 core/systems/Armor.ts */
+  get bodyArmor(): Stack | null {
+    return this.armor[ARMOR.SLOT];
   }
 
   get waistbagCapacity(): number {
@@ -188,6 +197,8 @@ export class Inventory {
     if (match.uncraft) {
       // 开过机的电脑不许拆：拆成芯片和铁粒，它上面的存档就找不回来了（没开过机的新电脑照旧能拆）
       if (from.some((s) => s?.id === COMPUTER && !!s.pc)) return false;
+      // 挨过打的盔甲不许拆（2026-12-19）：快碎的时候拆掉重做，材料就白回来了；满血的照旧能拆，做错了可以退
+      if (from.some(isWornArmor)) return false;
       const check = new Inventory(this.mode);
       for (const key of ['hotbar', 'storage'] as const) {
         this[key].forEach((s, i) => { check[key][i] = s ? { ...s } : null; });

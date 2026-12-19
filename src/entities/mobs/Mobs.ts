@@ -1,16 +1,17 @@
 /** 活物总管 — 动物、僵尸、苦力怕和鱼的生成/消失/每帧更新/被打死掉东西，Game 只管喊它干活 */
 
 import * as THREE from 'three';
-import { ANIMAL, BIRD, BLOODZOMBIE, CAT, CAVES, CHUNK, CREEPER, CORRUPT, DAY, DEEPGREEN_DROP, FISH, MANUAL, NEAR_HOOFED, RAT, STARZOMBIE, WOLF, ZOMBIE } from '../../config';
+import { ANIMAL, BIRD, BLOODZOMBIE, CAT, CAVES, CHUNK, CREEPER, CORRUPT, DAY, DEEPGREEN_DROP, FISH, HAMSTER, MANUAL, NEAR_HOOFED, RAT, STARZOMBIE, WOLF, ZOMBIE } from '../../config';
 import { AIR, BLOOD_MEAT, COOKED_MEAT, DIY_MANUAL, DYE_DEEPGREEN, FEATHER_BLACK, GLOW_SHROOM, IRON_NUGGET, RAW_MEAT, SILK, SNOWFLAKE, SOUL_DYE, STAR_SHARD, WOLF_STAR_SHARD } from '../../world/blocks/Block';
 import { STAR_ZOMBIE_GLOW_CHANCE } from '../../world/terrain/mushrooms';
 import { DIY_GOLD_MANUAL as GOLD_MANUAL } from '../../world/recipes/GoldenItems';
 import { World } from '../../world/World';
-import type { CavePlan } from '../../world/terrain/caves';
+import { CaveSpawner } from './caveSpawns';
 import { Animal, BIRD_KINDS, rayHitAnimal, spawnAnimals } from '../creatures/Animal';
 import { FISH_ITEM, Fish, rayHitFish, spawnFish } from '../creatures/Fish';
 import { Creeper, rayHitCreeper } from './Creeper';
 import { Zombie, ZombieKind, rayHitZombie, spawnZombies } from './Zombie';
+import { isWindKind, windLoot } from './wind'; // 风怪（沙风怪 / 风雪怪）：认种类、算掉落
 
 export interface MobHit {
   mob: Animal | Zombie | Fish | Creeper;
@@ -27,6 +28,8 @@ export class Mobs {
   /** 负面豁免期间（春卷/圣诞甜饼）让星空尸不主动追人 */
   calmStars = false;
   private timer = 0; // 补刷倒计时
+  /** 天然矿洞持续刷怪（2026-12-19）：每个洞的计时和「附近的洞」名单都在它里面（caveSpawns.ts）；这里每帧喊 tick、每秒喊 refresh */
+  private caveSpawns: CaveSpawner;
 
   constructor(
     private world: World,
@@ -39,9 +42,14 @@ export class Mobs {
     private canDropManual: () => boolean = () => true,
     /** 河豚扎到玩家了（扣血 + 提示归 Game 管） */
     private onPufferSting: (damage: number) => void = () => {},
-    /** 苦力怕爆炸了（方块已经炸没，玩家受伤/提示归 Game 管） */
+    /** 苦力怕爆炸了（方块已经炸没，玩家受伤/提示归 Game 管）；x,y,z 是苦力怕自己的脚底位置，
+     *  玩家在不在攻击范围里（所有怪物共用的 MOB_ATTACK）按它算 */
     private onCreeperExplode: (x: number, y: number, z: number) => void = () => {},
-  ) {}
+    /** 风怪（沙风怪 / 风雪怪）到点要扔球了：z 是扔球的怪，px/py/pz 是玩家脚底的位置（球归 Game 那边的 Balls 扔） */
+    private onWindThrow: (z: Zombie, px: number, py: number, pz: number) => void = () => {},
+    /** 某个产物的做法学会了没有：沙球 / 雪球的做法会了，风怪就改掉普通 DIY 手册（见 wind.ts 的 windLoot） */
+    private hasLearned: (out: number) => boolean = () => false,
+  ) { this.caveSpawns = new CaveSpawner(world, this.scene); }
 
   /** 新生成的区块可能本来就住着动物：一半概率撒 1~2 只 */
   onChunkGen(cx: number, cz: number): void {
@@ -78,35 +86,14 @@ export class Mobs {
     }
   }
 
-  /** 在天然矿洞空腔地板上刷僵尸：随机挑脚下是实心、头顶两格空的地板格 */
-  private spawnZombiesInCave(plan: CavePlan, count: number, kind: ZombieKind): void {
-    const idx = (ix: number, iy: number, iz: number): number => (iy * plan.len + ix) * plan.wid + iz;
-    for (let n = 0; n < count; n++) {
-      for (let tries = 0; tries < 60; tries++) {
-        const ix = Math.floor(Math.random() * plan.len);
-        const iz = Math.floor(Math.random() * plan.wid);
-        if (!plan.interior[idx(ix, 0, iz)]) continue;
-        if (plan.hgt >= 2 && !plan.interior[idx(ix, 1, iz)]) continue;
-        const x = plan.x0 + ix + 0.5;
-        const z = plan.z0 + iz + 0.5;
-        if (this.zombies.some((o) => Math.abs(o.x - x) < 0.4 && Math.abs(o.z - z) < 0.4)) continue;
-        const zomb = new Zombie(x, plan.y0 + 0.05, z, kind);
-        zomb.inCave = true; // 洞里是暗的：血尸白天也不会化、不会被刷掉
-        this.zombies.push(zomb);
-        this.scene.add(zomb.group);
-        break;
-      }
-    }
-  }
-
   /** 每帧：活物都走起来 + 定时检查「走远的消失、不够数的补刷」
    *  night = 现在是黑夜；dayTime = 游戏内第几秒（腐败人只在黑夜尾巴上刷） */
   update(dt: number, px: number, py: number, pz: number, night: boolean, dayTime: number): void {
     const babies: Animal[] = [];
     for (const a of this.animals) {
       a.update(dt, this.world, px, py, pz);
-      // 成年动物倒计时生宝宝；总数到上限就不生了
-      if (!a.dead && a.adult) {
+      // 成年动物倒计时生宝宝；总数到上限就不生了（仓鼠不生崽，见 Animal.canBreed）
+      if (!a.dead && a.adult && a.canBreed) {
         a.breedT -= dt;
         if (a.breedT <= 0 && this.animals.length + babies.length < ANIMAL.MAX_TOTAL) {
           a.breedT = a.isBird ? BIRD.BREED_EVERY : a.kind === 'cat' ? CAT.BREED_EVERY : ANIMAL.BREED_EVERY;
@@ -124,14 +111,16 @@ export class Mobs {
       this.animals = this.animals.filter((a) => !a.dead);
     }
 
-    // 玩家走近洞穴：把洞里存着的僵尸/血尸/腐败人/苦力怕放出来
+    // 玩家走近洞穴：把洞里存着的僵尸/血尸/腐败人/苦力怕放出来；之后天然矿洞还会持续刷怪
     this.spawnCaveMobs(px, pz);
+    this.caveSpawns.tick(dt, px, pz, this.zombies, this.creepers);
 
     const summoned: Zombie[] = [];
     for (const z of this.zombies) {
       // 春卷/圣诞甜饼的负面豁免期间：星空尸不主动追人（其他怪照常）
       const starCalm = this.calmStars && z.kind === 'star';
-      if (z.update(dt, this.world, px, pz, !starCalm)) this.onPlayerHit(z.damage, z.kind);
+      if (z.update(dt, this.world, px, py, pz, !starCalm)) this.onPlayerHit(z.damage, z.kind);
+      if (z.windThrow) this.onWindThrow(z, px, py, pz); // 风怪这帧要扔球（旗子只举一帧）
       // 腐败人：玩家走进 3 格内立刻吐第一只老鼠，之后每 3 秒一只
       if (!z.dead && z.kind === 'corrupt') {
         const inRange = Math.hypot(px - z.x, pz - z.z) < CORRUPT.RANGE;
@@ -147,7 +136,7 @@ export class Mobs {
     }
     this.zombies.push(...summoned);
 
-    // 苦力怕：玩家靠近 5×5 格就点燃，6 秒后爆炸
+    // 苦力怕：玩家走进它的攻击范围（所有怪物共用的 MOB_ATTACK）就点燃，6 秒后爆炸
     for (const c of [...this.creepers]) {
       if (c.update(dt, px, py, pz)) this.explodeCreeper(c);
     }
@@ -177,6 +166,15 @@ export class Mobs {
       for (const f of this.fish.filter((f) => f.dead)) this.kill(f);
     }
 
+    // 洞穴怪标记每帧按「怪现在在不在洞里」纠正（2026-12-19 随「持续刷怪」一起加的，AI 自己定的）：
+    // ① 天然矿洞会一直补新怪，走出来的还永久留着、也不算地面的数，只会越积越多——出了洞就当地面僵尸管（离远了照样刷掉）；
+    // ② 存档里不存这个标记，读档回来洞里的怪会变成普通僵尸（白天血尸第一帧就化）——在洞里的重新认回来。被绳索拴着的不动
+    for (const z of this.zombies) {
+      if (z.leashed) continue;
+      const inCaveNow = this.world.caveAt(z.x, z.y, z.z) !== null;
+      if (z.inCave !== inCaveNow) z.inCave = inCaveNow;
+    }
+
     // 血尸/星空尸只在晚上出没：天亮了就全部化掉（化成烟，不掉东西）
     // 挑战房和洞穴里的不化（洞里没有日光）
     // 腐败人和老鼠是黑夜尾巴上才来的，出现了就不走，得玩家自己打死
@@ -203,6 +201,8 @@ export class Mobs {
     this.animals = keepNear(this.animals, (a) => a.tamed || a.leashed); // 驯服的/被绳索拴住的不会被刷掉
     this.zombies = keepNear(this.zombies, (z) => z.leashed || z.inCave); // 被绳索拴住的/洞穴怪不会被刷掉
     this.fish = keepNear(this.fish);
+    // 天然矿洞持续刷怪的名单每秒刷新一次（计时在 CaveSpawner.tick 里每帧走）
+    this.caveSpawns.refresh(px, pz);
 
     // 动物补在草/雪/泥土地上；僵尸什么地面都能刷
     const need = ANIMAL.COUNT - this.animals.length;
@@ -238,11 +238,12 @@ export class Mobs {
       const inCaveHave = this.zombies.filter((z) => z.kind === kind && z.inCave).length;
       const wantIn = cave ? Math.min(cap - inCaveHave, Math.round(need * ratio)) : 0;
       const inCave = Math.max(0, wantIn);
-      if (inCave > 0) this.spawnZombiesInCave(cave!, inCave, kind);
+      if (inCave > 0) this.caveSpawns.spawnZombies(cave!, inCave, kind, px, pz, this.zombies, this.creepers);
       const outside = need - inCave;
-      if (outside > 0) this.zombies.push(...spawnZombies(this.world, this.scene, px, pz, outside, ANIMAL.SPAWN_NEAR, ANIMAL.SPAWN_FAR, kind));
+      if (outside > 0) this.zombies.push(...spawnZombies(this.world, this.scene, px, pz, outside, ANIMAL.SPAWN_NEAR, ANIMAL.SPAWN_FAR, kind, kind === 'normal'));
     };
-    const needZ = ZOMBIE.COUNT - this.zombies.filter((z) => z.kind === 'normal' && !z.inCave).length;
+    // 地面的普通僵尸名额里也算上风怪（沙漠 / 雪地里补刷普通僵尸时有一部分换成了风怪）
+    const needZ = ZOMBIE.COUNT - this.zombies.filter((z) => (z.kind === 'normal' || isWindKind(z.kind)) && !z.inCave).length;
     spawnMix(needZ, 'normal', CAVES.SURFACE_SPAWN_RATIO, CAVES.CAVE_NORMAL_CAP);
     // 特殊僵尸只有晚上才刷：血尸和星空尸各补各的；腐败人只在黑夜最后几秒冒头
     if (night) {
@@ -261,7 +262,8 @@ export class Mobs {
     }
   }
 
-  /** 苦力怕爆炸：5×5×5 格内方块直接变空气，范围内的生物（僵尸/动物/别的苦力怕）各扣 10 点；玩家伤害交给 Game */
+  /** 苦力怕爆炸：5×5×5 格内方块直接变空气，范围内的其它生物（僵尸/动物/别的苦力怕）各扣 10 点；
+   *  玩家在不在炸得到的范围里不看这 5×5×5，按所有怪物共用的攻击范围算，交给 Game 判 */
   private explodeCreeper(c: Creeper): void {
     if (c.dead) return;
     c.dead = true;
@@ -296,7 +298,8 @@ export class Mobs {
     }
     this.scene.remove(c.group);
     this.creepers = this.creepers.filter((x) => x !== c);
-    this.onCreeperExplode(ex, ey, ez);
+    // 玩家在不在炸得到的范围里由 Game 判：交过去的是苦力怕自己的脚底位置（攻击范围从脚底往上算）
+    this.onCreeperExplode(c.x, c.y, c.z);
   }
 
   /** 指着谁：动物、僵尸、苦力怕、鱼谁近算谁 */
@@ -328,6 +331,17 @@ export class Mobs {
     this.fish = this.fish.filter((x) => x !== f);
   }
 
+  /** 胡萝卜驯服腐败老鼠（2026-12-19 用户定）：这只老鼠原地换成一只驯服的仓鼠（金黄色，一直跟着玩家）。返回仓鼠 */
+  tameRat(rat: Zombie): Animal {
+    this.scene.remove(rat.group);
+    this.zombies = this.zombies.filter((z) => z !== rat);
+    const hamster = new Animal('hamster', rat.x, rat.y, rat.z);
+    hamster.tamed = true;
+    this.animals.push(hamster);
+    this.scene.add(hamster.group);
+    return hamster;
+  }
+
   /** 一只活物被打死掉什么 */
   private lootOf(mob: Animal | Zombie | Fish | Creeper): [number, number][] {
     const out: [number, number][] = [];
@@ -348,6 +362,8 @@ export class Mobs {
       }
       // 所有僵尸都有 1/20 概率掉一颗深绿颜料（沼泽特产）
       if (Math.random() < DEEPGREEN_DROP) out.push([DYE_DEEPGREEN, 1]);
+      // 风怪（沙风怪 / 风雪怪，2026-12-19 用户定）：5 个沙子 / 雪块 + 手册（做法没会是专属手册，会了是普通手册），不掺和下面的掉落池
+      if (isWindKind(mob.kind)) return [...out, ...windLoot(mob.kind, this.hasLearned, this.canDropManual, this.manualId)];
       // 腐败人：掉 6 个铁粒；腐败老鼠：掉 1 个铁粒
       if (mob.kind === 'corrupt') {
         out.push([IRON_NUGGET, CORRUPT.NUGGETS]);
@@ -374,6 +390,8 @@ export class Mobs {
       if (this.canDropManual()) out.push([this.manualId(), 1], [this.manualId(), 1]);
       return out;
     }
+    // 仓鼠（2026-12-19 用户定）：打死只掉丝线，别的什么都不掉（手册也不掉）
+    if (mob.kind === 'hamster') return [[SILK, HAMSTER.SILK]];
     // 猫（2026-11-01 设定）：固定 1 生肉；二次随机掉落原文写「75% 概率 +1 个生肉 / 25% 概率 +1 个生肉」，
     // 两档相同，按原文照写 = 固定再掉 1 个（要改成 25% 档掉别的，改这一行就行）+ 12.5% 摸下丝线
     if (mob.kind === 'cat') {

@@ -1,7 +1,7 @@
 /** 游戏主循环 — 把所有模块装配起来，每帧按固定顺序驱动它们 */
 
 import * as THREE from 'three';
-import { ARENA, CHUNK, CREEPER, CS, DAY, ISLAND_TYPES, IslandType, MOUSE, PLAYER, PVP, VOID_Y, VisitPerm, WOLF, WORLD_SEED } from '../config';
+import { ARENA, CHUNK, CREEPER, CS, DAY, ISLAND_TYPES, IslandType, MOUSE, PLAYER, PVP, VOID_Y, VisitPerm, WIND, WOLF, WORLD_SEED } from '../config';
 import { World } from '../world/World';
 import { VOID_ARENA_SPAWN } from '../world/maps/ArenaMaps';
 import { Arena } from './scenes/Arena';
@@ -31,6 +31,7 @@ import { SaveController } from './systems/SaveController';
 import { CsLocalSystem } from './systems/CsLocal';
 import { GiftsSystem } from './systems/Gifts';
 import { TrapSystem } from './systems/Traps';
+import { ArmorSystem } from './systems/Armor';
 import { SeasonWeatherSystem } from './systems/SeasonWeather';
 import { EconomySystem } from './systems/Economy';
 import { TravelerSystem } from './systems/TravelerSys';
@@ -62,6 +63,7 @@ import { WHITE_RADISH } from '../world/economy/radish';
 import { isMonday } from './loops/Calendar';
 import { Appearance } from './Appearance';
 import { SaveData, randomIslandType, readSave, writeSave } from './Save';
+import type { ViewMode } from './Save';
 import { dateLabel, seasonOf } from './loops/Calendar';
 import { DayCycle } from './loops/DayCycle';
 import { VisitSync } from './scenes/VisitSync';
@@ -72,10 +74,12 @@ import { MobCombat } from './actions/MobCombat';
 import { Vehicles } from './scenes/Vehicles';
 import { Challenge } from './scenes/Challenge';
 import { Potions } from '../entities/projectiles/Potions';
-import { BAG_GLASS, isSolid, WAISTBAG_SLOT, WOLF_CLAW } from '../world/blocks/Block';
+import { Balls } from '../entities/projectiles/Balls';
+import { BAG_GLASS, SNOW_BALL, isSolid, WAISTBAG_SLOT, WOLF_CLAW } from '../world/blocks/Block';
 import { DIY_GOLD_PICKAXE } from '../world/recipes/GoldenItems';
 import { spawnDrop } from '../entities/objects/drops';
 import { ZOMBIE_NAMES } from '../entities/mobs/Zombie';
+import { inMobAttackRange } from '../entities/mobs/attackRange';
 import { FireSystem } from '../entities/objects/Fire';
 import { hurtPlayer } from '../player/stats/damage';
 import { NetClient } from '../net/Client';
@@ -128,8 +132,9 @@ export class Game {
   private visitAvatar = new VisitAvatar();
   /** 第三视角下看到的自己（玩家自己的 3D 小人）；第一视角时藏起来 */
   private selfModel: CharacterModel | null = null;
-  /** 视角：默认第三人称（看得到自己整个人），点「三」/按 N 切到第一人称 */
-  private viewMode: 'third' | 'first' = 'third';
+  /** 视角：默认第三人称（看得到自己整个人），点「三」/按 N 切到第一人称。
+   *  跟着存档走（2026-12-19 用户定）：存档里是第一视角，重进就还是第一视角 */
+  private viewMode: ViewMode = 'third';
   /** 第三视角相机锁定的朝向（开局正面方向）：相机角度固定不随玩家转身转，玩家转身只转模型 */
   private viewYaw: number | null = null;
   /** 真·双人同屏：位置/方块互播、对面小人的渲染与收尾（会话断了自动退回快照模式） */
@@ -140,6 +145,8 @@ export class Game {
   private playerActions: PlayerActions | null = null; private pickup: Pickup | null = null;
   private survival: Survival | null = null; private combat: MobCombat | null = null;
   private fires!: FireSystem; private mobs: Mobs; private vehicles!: Vehicles;
+  /** 沙球 / 雪球（2026-12-19）：风怪扔的 + 玩家自己扔的，直着飞的小球 */
+  private balls!: Balls;
   private challenge!: Challenge; private potions!: Potions; private fishing!: Fishing;
   private drops: ItemDrop[] = [];
   private worldCycles = new WorldCycles(); private skates = new SkateSystem();
@@ -165,6 +172,8 @@ export class Game {
   private fireworks: Fireworks | null = null;
   /** 玩法子系统（构造器里建好，ctx 全走 getter 晚绑定） */
   private trapSys!: TrapSystem;
+  /** 盔甲：怪物打来的伤害先落到装备栏里的盔甲上（2026-12-19 用户定）。背包每次进岛都会换新的，所以晚绑定 */
+  private armorSys = new ArmorSystem(() => this.inventory, (text, seconds) => this.hud?.showMessage(text, seconds));
   private travelerSys!: TravelerSystem;
   /** CS 本地大赛系统（CsMatch + CS 商店 + 开枪点亮视野） */
   private csLocal!: CsLocalSystem;
@@ -321,37 +330,43 @@ export class Game {
     this.highlight = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x111111 }));
     this.highlight.visible = false;
     this.renderer.scene.add(this.highlight);
+    // 下面三处是怪物打玩家（僵尸挠 / 河豚扎 / 苦力怕炸）：hurtPlayer 第三个参数传 true，伤害先落到盔甲上（ArmorSystem），
+    // 盔甲扣完了剩下的才扣玩家的血；摔落、岩浆、溺水那些不走盔甲
     this.mobs = new Mobs(
       this.world, this.renderer.scene, (id, n, x, y, z) => this.dropAt(id, n, x, y, z),
       (dmg, kind) => {
-        const r = hurtPlayer(this.health!, dmg);
+        const r = hurtPlayer(this.health!, dmg, true);
         if (r.hurt) this.hud!.showMessage(`${ZOMBIE_NAMES[kind]}抓到你啦！`, 0.8);
         if (r.died) this.respawn();
       },
       () => this.book.hasMore(),
       // 河豚扎人：掉血 + 提示
       (dmg) => {
-        const r = hurtPlayer(this.health!, dmg);
+        const r = hurtPlayer(this.health!, dmg, true);
         if (r.hurt) this.hud!.showMessage('河豚扎到你啦！', 0.8);
         if (r.died) this.respawn();
       },
-      // 苦力怕爆炸：方块已经在 Mobs 里炸没，这里结算玩家伤害（5×5×5 范围内扣 10 点）
+      // 苦力怕爆炸：方块已经在 Mobs 里炸没，这里结算玩家伤害。x/y/z 是苦力怕自己的脚底位置，
+      // 玩家在所有怪物共用的攻击范围里（横向 2.8×2.8、从它脚底往上 3 格）才扣 10 点；以前是 5×5×5
       (x, y, z) => {
         const b = this.body;
         if (!b) return;
-        const hit = Math.abs(b.x - x) <= CREEPER.BLAST_RADIUS + 0.5
-          && Math.abs(b.z - z) <= CREEPER.BLAST_RADIUS + 0.5
-          && Math.abs(b.y + 0.9 - y) <= CREEPER.BLAST_RADIUS + 0.5;
+        const hit = inMobAttackRange(x, y, z, b.x, b.y, b.z);
         this.hud?.showMessage('苦力怕爆炸了！', 1.5);
         if (!hit) return;
-        const r = hurtPlayer(this.health!, CREEPER.DAMAGE);
-        if (r.hurt) this.hud?.showMessage(`被炸到了！-${CREEPER.DAMAGE} 点血`, 1.5);
+        const r = hurtPlayer(this.health!, CREEPER.DAMAGE, true);
+        if (r.hurt) this.hud!.showMessage(`被炸到了！-${CREEPER.DAMAGE} 点血`, 1.5);
         if (r.died) this.respawn();
       },
+      // 风怪（沙风怪 / 风雪怪）到点扔球：球从怪的手飞向玩家，砸中了在 hitByBall 里结算（也是怪物打玩家，先扣盔甲）
+      (z, px, py, pz) => this.balls.throwFromMob(z, px, py, pz),
+      // 沙球 / 雪球的做法学会了没有：会了，风怪就改掉一本普通 DIY 手册
+      (out) => this.book.hasRecipe(out),
     );
     this.vehicles = new Vehicles(this.renderer.scene, this.mobs);
     this.challenge = this.createChallenge();
     this.potions = new Potions(this.renderer.scene, this.mobs, (msg) => this.hud!.showMessage(msg, 1.5));
+    this.balls = new Balls(this.renderer.scene, this.mobs, (msg) => this.hud!.showMessage(msg, 1.2));
     this.fishing = new Fishing(this.renderer.scene, this.mobs, (msg) => this.hud?.showMessage(msg, 1.5));
     this.fires = new FireSystem(this.renderer.scene);
     this.visitSync = new VisitSync({
@@ -397,7 +412,7 @@ export class Game {
       appearance: () => this.appearance, book: () => this.book, mobs: () => this.mobs,
       vehicles: () => this.vehicles, challenge: () => this.challenge, world: () => this.world,
       fires: () => this.fires, scene3d: () => this.renderer.scene, drops: () => this.drops, day: () => this.day,
-      paused: () => this.paused, slot: () => this.slot, islandType: () => this.islandType,
+      paused: () => this.paused, slot: () => this.slot, islandType: () => this.islandType, view: () => this.viewMode,
       spawn: () => this.spawn, setSpawn: (p) => { this.spawn = p; }, setIslandType: (t) => { this.islandType = t; },
       coins: () => this.coins, setCoins: (v) => { this.coins = v; },
       quota: () => this.shopQuota, setQuota: (v) => { this.shopQuota = v; },
@@ -508,11 +523,13 @@ export class Game {
     this.fires.clear(); this.saveSlot = slot;
     this.everCreative = Boolean(mode === 'creative' || save?.everCreative || save?.mode === 'creative');
     this.appearance.load(save);
-    this.viewMode = 'third'; // 开局默认第三人称
+    // 视角跟着存档走（2026-12-19 用户定）：存档里是第一视角就还是第一视角；新档 / 没这个字段的老档默认第三视角
+    this.viewMode = save?.view === 'first' ? 'first' : 'third';
     this.viewYaw = null; // 相机朝向在首帧按玩家当前朝向锁定，之后固定不随转身转
     this.rebuildSelfModel();
     this.hunger = new Hunger(mode); this.health = new Health(mode, () => this.hunger!.respawn());
     this.health.damageBlocker = (amount) => this.trapSys.shieldBlock(amount); // 菖蒲护盾：50% 免 1 点伤害
+    this.health.mobDamageFilter = (amount) => this.armorSys.absorb(amount);   // 盔甲：怪物打来的伤害先落到盔甲上，剩下的才过护盾、扣血
     this.inventory = new Inventory(mode);
     this.economy = new EconomySystem(this.atlas, {
       inventory: () => this.inventory, hud: () => this.hud, slot: () => this.slot,
@@ -531,6 +548,7 @@ export class Game {
       kind: () => this.appearance.character,
       swap: () => this.swapCharacter(),
     });
+    this.panel.onNotice = (text) => this.hud?.showMessage(text, 2.5); // 合成格点不出东西时说原因（泡茶的瓶子和茶叶要一样多）
     this.arenaPanel = new ArenaPanel(this.atlas, () => this.coins, () => seasonOf(this.day.date),
       (kind) => this.router.enterArena(kind), (mode) => this.router.enterCs(mode), () => this.openCsRoom());
     this.csRoomPanel = new CsRoomPanel((action, code) => this.csRoomAction(action, code));
@@ -804,11 +822,12 @@ export class Game {
     this.renderer.scene.add(this.selfModel.group);
   }
 
-  /** 切换第三视角（玩家正面，看得到整个人）/ 第一视角 */
+  /** 切换第三视角（玩家正面，看得到整个人）/ 第一视角；切完马上落盘，刷新/重进还是这个视角 */
   private toggleView(): void {
     this.viewMode = this.viewMode === 'third' ? 'first' : 'third';
     if (this.selfModel) this.selfModel.group.visible = this.viewMode === 'third';
     this.hud?.showMessage(this.viewMode === 'third' ? '第三视角（固定机位 · 1219-B）' : '第一视角', 1.5);
+    this.saveNow();
   }
 
   /** 只改人物形象也要落盘：在自己岛上就整档存，在大厅/副本岛就只把人物字段写回本岛存档——
@@ -834,7 +853,7 @@ export class Game {
     for (const z of this.mobs.zombies) this.renderer.scene.remove(z.group);
     this.mobs.zombies.length = 0;
     for (const d of this.drops) { this.renderer.scene.remove(d.mesh); d.mesh.geometry.dispose(); (d.mesh.material as THREE.Material).dispose(); }
-    this.drops.length = 0; this.potions.update(100, this.world);
+    this.drops.length = 0; this.potions.update(100, this.world); this.balls.clear();
     for (const t of this.vehicles.tanks) this.renderer.scene.remove(t.group);
     this.vehicles.tanks.length = 0; this.vehicles.riding = null;
     for (const c of this.mobs.creepers) this.renderer.scene.remove(c.group);
@@ -905,6 +924,24 @@ export class Game {
     const body = this.body!;
     this.survival!.wakeUp(body, this.spawn); this.vehicles.riding?.setPose(body.x, body.y, body.z, body.yaw);
     body.fellFrom = body.y; this.hud!.showMessage('嗖——回到重生点！');
+  }
+  /** 被风怪扔的球砸中（2026-12-19 用户定）：这是怪物打玩家，hurtPlayer 第三个参数传 true——先扣盔甲。
+   *  沙球扣整 1 颗心；雪球扣半颗心，并且 3 秒内走路速度减半（借吃食物加速的那套倍率，把倍率改成 0.5；
+   *  正在吃的加速会被它顶掉，3 秒后倍率回到 1） */
+  private hitByBall(kind: number): void {
+    const snow = kind === SNOW_BALL;
+    const dmg = snow ? WIND.SNOW_DMG : WIND.SAND_DMG;
+    const r = hurtPlayer(this.health!, dmg, true);
+    if (r.hurt) {
+      if (snow) {
+        this.body!.speedBoostT = WIND.SNOW_SLOW.seconds;
+        this.body!.speedBoostMult = WIND.SNOW_SLOW.mult;
+      }
+      this.hud?.showMessage(snow
+        ? `被雪球砸中！-${dmg} 点血，${WIND.SNOW_SLOW.seconds} 秒内走路减半`
+        : `被沙球砸中！-${dmg} 点血`, 1.5);
+    }
+    if (r.died) this.respawn();
   }
   private respawn(): void {
     // 极限挑战里死掉：算这场失败，结算后送回大厅（不走本岛的死亡重生）
@@ -1057,11 +1094,12 @@ export class Game {
       const riding = this.vehicles.riding !== null;
       this.vehicles.update(dt, this.world, body, this.controller, this.inventory!, hud,
         Math.min(blockDist, mob?.dist ?? Infinity), this.slot, () => this.hud!.refreshHotbar(this.inventory!, this.slot));
-      // 手持枫叶飞刀时 P 是甩飞刀（一次性），手持鱼竿时 P 全归钓鱼，其余情况才是扔药水
+      // 手持枫叶飞刀时 P 是甩飞刀（一次性），手持鱼竿时 P 全归钓鱼，手持沙球/雪球时 P 是扔球，其余情况才是扔药水
       // （钓鱼每帧都要问到：换了手/骑上载具时它自己把鱼线收走，骑载具时不接 P）
       const knifeHandled = !riding && this.knife!.handleInput(this.controller, this.inventory!, this.slot, body, hud);
       const fishingHandled = this.fishing.handleInput(this.controller, this.inventory!, this.slot, body, hud, this.world, riding);
       const potionHandled = knifeHandled || fishingHandled
+        || (!riding && this.balls.handleInput(this.controller, this.inventory!, this.slot, body, hud))
         || (!riding && this.potions.handleInput(this.controller, this.inventory!, this.slot, body, hud, hit, this.highlight));
       if (!potionHandled && !riding && mob && mob.dist <= blockDist) {
         this.highlight.visible = false; this.playerActions!.cancelMining(); hud.setProgress(0);
@@ -1093,6 +1131,8 @@ export class Game {
         this.mobs.update(dt, body.x, body.y, body.z, this.scene === 'island' && this.day.time >= DAY.NIGHT_FROM, this.day.time);
       }
       this.potions.update(dt, this.world); this.knife!.update(dt, this.world);
+      // 沙球 / 雪球往前飞；风怪扔的砸中玩家时结算扣血和减速（放在 mobs.update 后面：怪刚举的「扔球」旗子这一帧就扔出去）
+      this.balls.update(dt, this.world, body, (kind) => this.hitByBall(kind));
       this.fishing.update(dt, body);
       this.fireworks!.update(dt);
       if (this.scene === 'cs') this.csLocal.tick(dt, body);

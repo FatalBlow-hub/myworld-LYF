@@ -1,6 +1,6 @@
 /** 方块拾取 — 从眼睛沿视线发射线找方块，执行挖掘 / 放置 / 开关门 */
 
-import { CHUNK, PLAYER } from '../config';
+import { CHUNK, PLAYER, WATER_FLOW } from '../config';
 import { AIR, BAMBOO, BLOCKS, CARROT_SEED, DIRT, DOOR_CLOSED, GRASS, LAVA, RICE_SEED, SAND, SEAWEED, STAR_WOOL, WATER, dropOf, isBed, isDoor, isLiquid, isPlant, isSolid, toggleDoor } from '../world/blocks/Block';
 import { bambooStandable } from '../world/terrain/bamboo';
 import { META_DIRS } from '../world/recipes/Shapes';
@@ -96,13 +96,15 @@ export function scoopWater(world: World, hit: BlockHit): boolean {
   return true;
 }
 
-/** 倒液体：对着方块按放键，在它旁边的空格里放一格液体（悬空的液体会自己往下流） */
+/** 倒液体：对着方块按放键，在它旁边的空格里放一格液体（悬空的液体会自己往下流）。
+ *  倒出来的这一格记上「只有一格」的记号（WATER_FLOW.FINITE_MARK）：往下掉时整格掉下去，不会越流越多 */
 export function pourWater(world: World, hit: BlockHit, liquid: number = WATER): boolean {
   const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
   if (y < 0 || y >= CHUNK.HEIGHT || !isLiquid(liquid)) return false;
   const cur = world.getBlock(x, y, z);
   if (cur !== AIR && !isPlant(cur) && !(liquid === LAVA && cur === WATER)) return false; // 只能倒进空气/花草里；岩浆能把水挤掉
   world.setBlock(x, y, z, liquid);
+  world.setMeta(x, y, z, WATER_FLOW.FINITE_MARK);
   return true;
 }
 
@@ -184,7 +186,9 @@ export function place(world: World, hit: BlockHit, blockId: number, body: Player
   }
   if (overlapsPlayer(body, x, y, z)) return false;  // 不能把自己埋进去
   world.setBlock(x, y, z, blockId);
-  if (BLOCKS[blockId].oriented) world.setMeta(x, y, z, meta);
+  // 背包里的"水"这类液体方块（装满的桶拆出来的）放下去：和倒出来的一样，就只有这一格，往下掉不会变多
+  if (isLiquid(blockId)) world.setMeta(x, y, z, WATER_FLOW.FINITE_MARK);
+  else if (BLOCKS[blockId].oriented) world.setMeta(x, y, z, meta);
   else if (pc) world.setMeta(x, y, z, pc); // 电脑不朝向，这一格的 meta 空着，正好记编号
   if (blockId === DOOR_CLOSED) {
     world.setBlock(x, y + 1, z, DOOR_CLOSED);

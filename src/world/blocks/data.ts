@@ -19,6 +19,8 @@ import { ROPE, ROPE_BLOCKS } from './rope';
 import { BANDAGE, FISH_ROD, GEAR_BLOCKS, GOLD_FISH_ROD, IRON_FISH_ROD, LEAD_ROPE, SILK, SLOW_NET, WOLF_CLAW, WOLF_STAR_SHARD } from './gear';
 import { CHIP, COMPUTER, ENDLESS_BLOCK, ENDLESS_PICKAXE, ICE_CREAM, ICE_CREAM_MACHINE, TECH_BLOCKS } from './tech';
 import { TEA_BLOCKS, TEA_IDS, TEA_PLANT } from './tea';
+import { ARMOR_BLOCKS, ARMOR_IDS } from './armor';
+import { WIND_BLOCKS, WIND_ITEM_IDS } from './wind';
 import { PLANK_BLOCKS, DYED_PLANK_IDS } from './planks';
 import { BOTTLE_BLOCKS, BOTTLE_SW_DEEP, BOTTLE_SW_DROWN, BOTTLE_SW_LIGHT, BOTTLE_SW_MID, BOTTLE_SW_PHANTOM, BOTTLE_WATER } from './bottles';
 import { DECO_BLOCKS, VINE_LADDER } from './deco';
@@ -48,6 +50,8 @@ export * from './rope'; // 绳索（blocks.rope.ts：拴动物用）同样转发
 export * from './gear'; // 猎装与丝线一族（blocks.gear.ts：丝线/绷带/牵引绳索/减速网/三根鱼竿/狼星碎片/狼之利爪）同样转发
 export * from './tech'; // 科技一族（blocks.tech.ts：芯片/电脑/无尽方块）同样转发；无尽之剑走 swords.ts
 export * from './tea'; // 茶一族（blocks.tea.ts：茶草/茶叶/干茶草方块/茶）同样转发
+export * from './armor'; // 盔甲一族（blocks.armor.ts：铁盔甲/金盔甲/无尽盔甲 + 血量表 ARMOR_HP）同样转发
+export * from './wind'; // 风怪一族（blocks.wind.ts：沙球/雪球 + 两本专属 DIY 手册）同样转发
 export * from '../economy/radish'; // 白萝卜（radish.ts：物品 + 价格逻辑）同样转发
 
 export const AIR = 0;
@@ -422,6 +426,9 @@ export const WAISTBAG_CAPACITY: Record<number, number> = {
 };
 export const WAISTBAG_IDS = Object.keys(WAISTBAG_CAPACITY).map(Number);
 export const isWaistbag = (id: number): boolean => id in WAISTBAG_CAPACITY;
+/** 能戴进头盔格（装备栏第 1 格）的只有这三样：狼之利爪 / 菖蒲护盾 / 菖蒲香囊（2026-12-19 用户定：除了这三个别的都带不上去） */
+export const HEADWEAR_IDS = [WOLF_CLAW, SHIELD_CALAMUS, POUCH_CALAMUS];
+export const isHeadwear = (id: number): boolean => HEADWEAR_IDS.includes(id);
 export const WAISTBAG_TEXTURES: Record<number, string> = {
   [BAG_WOOL]: 'bag_wool', [BAG_MANG]: 'bag_mang', [BAG_STAR]: 'bag_star',
   [BAG_GLASS]: 'bag_glass', [BAG_GRASS]: 'bag_grass', [BAG_LEAF]: 'bag_leaf',
@@ -521,6 +528,8 @@ export const BLOCKS: Record<number, BlockDef> = {
   ...GEAR_BLOCKS,        // 猎装与丝线一族（blocks.gear.ts）：丝线/绷带/牵引绳索/减速网/三根鱼竿/狼星碎片/狼之利爪
   ...TECH_BLOCKS,        // 科技一族（blocks.tech.ts）：芯片/电脑/无尽方块（无尽之剑在 SWORD_BLOCKS 里）
   ...TEA_BLOCKS,         // 茶一族（blocks.tea.ts）：茶草/茶叶/干茶草方块/茶
+  ...ARMOR_BLOCKS,       // 盔甲一族（blocks.armor.ts）：铁盔甲/金盔甲/无尽盔甲（纯物品，穿在装备栏里）
+  ...WIND_BLOCKS,        // 风怪一族（blocks.wind.ts）：沙球/雪球 + 沙球DIY手册/雪球DIY手册（纯物品；手册只从风怪身上掉，捡到直接学）
   [AIR]:         { cn: '空气',   tex: { top: '', side: '' }, solid: false, seeThrough: true, hardness: 0 },
   [GRASS]:       { cn: '草方块', tex: { top: 'grass_top', side: 'grass_side', bottom: 'dirt' }, solid: true, seeThrough: false, hardness: 0.6, drop: DIRT },
   [DIRT]:        { cn: '泥土',   tex: { top: 'dirt', side: 'dirt' }, solid: true, seeThrough: false, hardness: 0.5 },
@@ -869,6 +878,10 @@ export const ALL_ITEMS = [
   CHIP, COMPUTER, ENDLESS_BLOCK, ENDLESS_PICKAXE, ICE_CREAM_MACHINE, ICE_CREAM,
   // 茶一族（blocks.tea.ts）：茶草/茶叶/干茶草方块/茶
   ...TEA_IDS,
+  // 盔甲一族（blocks.armor.ts，2026-12-19）：铁盔甲/金盔甲/无尽盔甲
+  ...ARMOR_IDS,
+  // 风怪一族（blocks.wind.ts，2026-12-19）：沙球/雪球能拿能扔，进创造面板；两本专属手册不进（只从风怪身上掉）
+  ...WIND_ITEM_IDS,
 ];
 
 /** 庄稼生长链：每 60 秒走一级（水稻/胡萝卜/南瓜/西瓜共用）；最后一级不在表里 = 熟透了不再长 */

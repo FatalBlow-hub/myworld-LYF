@@ -8,5 +8,8 @@ import type { Recipe } from './Recipes';
 
 export const TEA_RECIPES: Recipe[] = [
   { out: TEA_HAY, outCount: 1, needs: [[TEA_LEAF, 5]], scale: true },           // 干茶草方块 = 茶叶×5（放 10 个出 2 块）
-  { out: TEA, outCount: 1, needs: [[GLASS_BOTTLE, 1], [TEA_LEAF, 1]] },         // 茶 = 玻璃瓶×1 + 茶叶×1
+  // 茶 = 玻璃瓶×1 + 茶叶×1，放几个出几个（2026-12-19 用户改：瓶子和茶叶要一样多）。
+  // 原来不是批量配方，走的是「材料放多了也照做、多的留在格子里」那条兜底：茶叶一挖就是 2 个，整摞放进去 + 1 个瓶子，
+  // 做完 1 瓶茶格子里还剩 1 个茶叶，玩家以为多出来一个。现在数量不一样多就不出结果（点结果格会提示，见 craftHints.ts）
+  { out: TEA, outCount: 1, needs: [[GLASS_BOTTLE, 1], [TEA_LEAF, 1]], scale: true },
 ];

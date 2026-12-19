@@ -16,6 +16,7 @@ import { PlayerBody } from '../../player/motion/Physics';
 import { Appearance } from '../Appearance';
 import { SaveData, applySave, buildSave, readSave, writeSave } from '../Save';
 import { PcSaves } from './PcSaves';
+import type { ViewMode } from '../Save';
 import type { IslandType } from '../../config';
 import type { PcOpenKind, PcWorld } from './PcSaves';
 import type { DayCycle } from '../loops/DayCycle';
@@ -43,6 +44,8 @@ interface SaveCtx {
   drops: () => ItemDrop[];
   day: () => DayCycle;
   paused: () => boolean;
+  /** 第一/第三视角：跟着存档走（2026-12-19 用户定：第一视角也要有存档） */
+  view: () => ViewMode;
   slot: () => number;
   islandType: () => IslandType;
   spawn: () => Pos;
@@ -132,7 +135,7 @@ export class SaveController {
       tanks: this.ctx.vehicles().tanks, challenge: this.ctx.challenge(), learned: this.ctx.book().learnedIds(),
       creepers: this.ctx.mobs().creepers,
       golden: { learned: this.ctx.book().goldenLearnedIds(), tasks: this.ctx.book().goldenTaskIds(), waterUses: this.ctx.book().goldenWaterUseCount() },
-      paused: this.ctx.paused(), dayTime: this.ctx.day().time, date: this.ctx.day().date,
+      paused: this.ctx.paused(), dayTime: this.ctx.day().time, date: this.ctx.day().date, view: this.ctx.view(),
       shopQuota: this.ctx.quota(),
       blackMarket: this.ctx.market(),
       pvzLevel: pc.best.level, pvzAlien: pc.best.alien, pvzWild: pc.best.wild,
@@ -161,6 +164,7 @@ export class SaveController {
     save.slot = this.ctx.slot(); save.mode = inv.mode;
     save.everCreative = this.everCreativeValue || inv.mode === 'creative';
     save.character = this.ctx.appearance().character; save.skins = [...this.ctx.appearance().owned];
+    save.view = this.ctx.view(); // 在大厅/外岛切的视角也记下来
     // 商店记账也跟着随身走：不然在大厅买的限量货/黑色售卖机买的货，一换场景记录就丢了（能重复买）
     save.shopQuota = this.ctx.quota();
     save.blackMarket = this.ctx.market();

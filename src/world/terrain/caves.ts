@@ -38,6 +38,18 @@ export interface CavePlan {
   door: CaveDoor | null;
 }
 
+/** 洞穴所在区块的键（"cx,cz"，和存档里 spawnedCaves 存的是同一种键） */
+export function caveKey(plan: CavePlan): string {
+  return `${plan.cx},${plan.cz}`;
+}
+
+/** 这个位置是不是在洞穴的空腔里（连外壳内沿那一圈也算，门口站着的怪还算洞里的） */
+export function inCavePlan(plan: CavePlan, x: number, y: number, z: number): boolean {
+  return x >= plan.x0 - 1 && x <= plan.x0 + plan.len
+    && z >= plan.z0 - 1 && z <= plan.z0 + plan.wid
+    && y >= plan.y0 - 1 && y <= plan.y0 + plan.hgt;
+}
+
 /** 确定性伪随机（和 TerrainGen 同一套思路，按区块坐标 + 地形种子算） */
 function hash2(x: number, z: number, seed: number): number {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263) + Math.imul(seed | 0, 974634)) | 0;

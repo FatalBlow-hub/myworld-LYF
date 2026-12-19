@@ -48,9 +48,8 @@ import {
   FISH_CLOWN, FISH_COD, FISH_PUFFER, FISH_SALMON,
   Slots,
 } from '../blocks/Block';
-import { SILK_RECIPES } from './silkRecipes';
-import { TECH_RECIPES } from './techRecipes';
-import { TEA_RECIPES } from './teaRecipes';
+// 丝线 / 科技 / 茶 / 盔甲 / 风怪这几族的 DIY：清单在 tailRecipes.ts（这个文件正好卡在 500 行，那边只往末尾追加）
+import { TAIL_RECIPES } from './tailRecipes';
 import {
   BAG_GOLD, DYE_GOLD, GOLD_CHEM_DECOMP, GOLD_CRAFT_TABLE, GOLD_DYE_TABLE, GOLD_PICKAXE,
   ICE_MOLECULE, POTION_ICE,
@@ -325,10 +324,8 @@ export const RECIPES: Recipe[] = [
   })),
   // 绳索：2 木棍合成 1 根（道具类，普通工作台就能做）
   { out: ROPE, outCount: 1, needs: [[STICK, 2]] },
-  // 丝线 DIY（2026-11-01 设定批次）：绷带/牵引绳索/减速网/三根鱼竿/狼之利爪——必须整段放最末尾（手册下标是存档键）
-  ...SILK_RECIPES,
-  // 科技 DIY（2026-11-01 设定批次·二）：芯片/电脑/无尽之剑——同样只能追加在最后
-  ...TECH_RECIPES, ...TEA_RECIPES, // 茶 DIY（teaRecipes.ts，2026-12-13）：干茶草方块 / 茶，接在科技后面
+  // 丝线 / 科技 / 茶 / 盔甲 / 风怪这几族的 DIY——必须整段展开在数组**末尾**（手册下标是存档键），清单和顺序见 tailRecipes.ts
+  ...TAIL_RECIPES,
 ];
 
 /** 星空染色台的颜料融合表：放进材料颜料 → 出新颜料（只有星空染色台能干这活） */

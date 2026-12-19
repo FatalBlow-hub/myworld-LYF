@@ -11,9 +11,10 @@ export interface DamageResult {
 
 /**
  * 对玩家造成伤害
+ * @param mob 这一下是不是怪物打的（僵尸挠 / 苦力怕炸 / 河豚扎）：是的话先过盔甲（Health.mobDamageFilter）；摔落、岩浆、溺水这些不传
  * @returns 受伤与死亡结果；调用方按自己的方式提示与重生
  */
-export function hurtPlayer(health: Health, amount: number): DamageResult {
-  const hurt = health.damage(amount);
+export function hurtPlayer(health: Health, amount: number, mob = false): DamageResult {
+  const hurt = health.damage(amount, mob);
   return { hurt, died: health.hp <= 0 };
 }

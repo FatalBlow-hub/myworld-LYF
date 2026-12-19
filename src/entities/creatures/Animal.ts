@@ -1,7 +1,9 @@
-/** 动物 — 牛/猪/羊在世界闲逛：受重力、撞墙会绕路、挨打掉血、死了掉肉 */
+/** 动物 — 牛/猪/羊在世界闲逛：受重力、撞墙会绕路、挨打掉血、死了掉肉。
+ *  驯服的动物（羊/猫/仓鼠）一直跟着玩家：在玩家周围 ANIMAL.TAME_ROAM_DIST 格的圈里随便走，出圈就走回来（2026-12-19 用户定）。
+ *  仓鼠只有一种来路：腐败老鼠被胡萝卜驯服后变的，野外不刷、不会生崽 */
 
 import * as THREE from 'three';
-import { ANIMAL, BIRD, CAT, POTION } from '../../config';
+import { ANIMAL, BIRD, CAT, POTION, RAT } from '../../config';
 import { TimedEffects } from '../../player/stats/TimedEffects';
 import { COLOR_CSS, DIRT, FEATHER_BLACK, FEATHER_BLUE, FEATHER_GRAY, FEATHER_GREEN, FEATHER_WHITE, FEATHER_YELLOW, GRASS, SNOW, WOOL_IDS, WOOL_WHITE } from '../../world/blocks/Block';
 import { World } from '../../world/World';
@@ -9,7 +11,7 @@ import { heightAt } from '../../world/terrain/TerrainGen';
 import { collidesAABB, stepWalk } from '../../player/motion/Physics';
 import { rayHitBox } from '../objects/hitbox';
 
-export type AnimalKind = 'cow' | 'pig' | 'sheep' | 'bird' | 'budgie' | 'crow' | 'cat';
+export type AnimalKind = 'cow' | 'pig' | 'sheep' | 'bird' | 'budgie' | 'crow' | 'cat' | 'hamster';
 
 interface KindDef {
   hp: number;
@@ -30,6 +32,8 @@ const KINDS: Record<AnimalKind, KindDef> = {
   crow:   { hp: BIRD.HP, body: 0x262626, head: 0x262626, snout: 0x555555, leg: 0x555555 },
   // 猫的长相也不看这张表（用 CAT_LOOK 按毛色上妆），血量和羊一样
   cat:    { hp: 8, body: 0, head: 0, snout: 0, leg: 0 },
+  // 仓鼠的长相也不看这张表（buildHamsterMesh）；血量和它前一世腐败老鼠一样（1 滴，一拳就死）
+  hamster: { hp: RAT.HP, body: 0, head: 0, snout: 0, leg: 0 },
 };
 
 /** 鸟的颜色方案：按「掉的羽毛」上妆（普通鸟白/灰，虎皮鹦鹉绿/蓝/黄/白，乌鸦黑） */
@@ -60,6 +64,8 @@ const BW = 0.5;  // 鸟的碰撞宽
 const BH = 0.8;  // 鸟的碰撞高
 const CW = 0.55; // 猫的碰撞宽（小个子）
 const CH = 0.65; // 猫的碰撞高
+const HW = 0.6;  // 仓鼠的碰撞宽（趴在地上跑，和腐败老鼠一样大）
+const HH = 0.4;  // 仓鼠的碰撞高
 
 export class Animal {
   readonly kind: AnimalKind;
@@ -75,7 +81,7 @@ export class Animal {
   addPoison(dmg: number, every: number, dur: number): void {
     this.poisons.add(dmg, every, dur);
   }
-  /** 被蒲公英驯服了：会跟着玩家（按 M 可以切换成原地等待） */
+  /** 被驯服了（羊吃蒲公英、猫吃鱼、仓鼠生来就算）：一直跟着玩家；羊/猫按 M 可以切换成原地等待 */
   tamed = false;
   /** 等待模式：站着不动，不跟玩家 */
   waiting = false;
@@ -115,6 +121,8 @@ export class Animal {
     } else if (kind === 'cat') {
       this.w = CW; this.h = CH; // 猫是小个子
       this.breedT = CAT.BREED_EVERY * Math.random(); // 猫 30 秒一胎（2026-11-01 设定）
+    } else if (kind === 'hamster') {
+      this.w = HW; this.h = HH; // 仓鼠是趴地上跑的小个子
     }
     this.x = x; this.y = y; this.z = z;
     this.buildMesh();
@@ -135,6 +143,11 @@ export class Animal {
   /** 成年了吗（宝宝不能生崽） */
   get adult(): boolean {
     return this.growT >= ANIMAL.GROW_SECONDS;
+  }
+
+  /** 会自己生崽吗：仓鼠不会（它只能靠驯服腐败老鼠得来，不然打死掉丝线的仓鼠自己越生越多） */
+  get canBreed(): boolean {
+    return this.kind !== 'hamster';
   }
 
   /** 生宝宝：同种类的小不点；小羊的羊毛颜色跟野外刷的一样随机，小猫的毛色也随机重掷 */
@@ -175,7 +188,7 @@ export class Animal {
     }
 
     if ((this.tamed || this.leashed) && px !== undefined && py !== undefined && pz !== undefined) {
-      // 驯服的羊/拴住的动物：等待（仅驯服）时钉在原地；离玩家超过 5 格就跟上去，太远跟丢直接传送
+      // 驯服的动物/拴住的动物：等待（仅驯服、又没拴绳）时钉在原地；离玩家太远跟丢了直接传送到脚边
       if (!this.waiting || this.leashed) {
         const dist = Math.hypot(px - this.x, pz - this.z);
         if (dist > ANIMAL.TELEPORT_DIST) {
@@ -185,13 +198,15 @@ export class Animal {
               break;
             }
           }
+        } else if (this.tamed && !this.waiting) {
+          this.roamNear(world, dt, px, pz, dist); // 驯服的：围着玩家 TAME_ROAM_DIST 格随便走（2026-12-19 用户定）
         } else if (dist > ANIMAL.FOLLOW_DIST) {
+          // 只是被绳索拴住的（或驯服了、在原地等待、又拴着绳）：离玩家超过 FOLLOW_DIST 才跟上去，够近了站着不动
           this.yaw = Math.atan2(-(px - this.x), -(pz - this.z));
           const sp = ANIMAL.FOLLOW_SPEED;
           this.tryMove(world, -Math.sin(this.yaw) * sp * dt, 0);
           this.tryMove(world, 0, -Math.cos(this.yaw) * sp * dt);
         }
-        // 够近了：站着不动陪你
       }
     } else {
       // 野生的才会闲逛：每隔几秒换个方向，偶尔站着发呆
@@ -242,15 +257,42 @@ export class Animal {
     return r.moved;
   }
 
+  /** 驯服的动物跟着玩家逛（2026-12-19 用户定：「会一直跟着玩家，方圆 2.1 个格子距离内会随便移动」）：
+   *  离玩家超过 ANIMAL.TAME_ROAM_DIST 格就用跟着的速度朝玩家走回来；在圈里就自己随便走动——
+   *  隔一两秒换个方向、偶尔站一会儿，每走一步都不许走出这个圈（这一步会出圈就改成朝玩家走） */
+  private roamNear(world: World, dt: number, px: number, pz: number, dist: number): void {
+    if (dist > ANIMAL.TAME_ROAM_DIST) {
+      this.yaw = Math.atan2(-(px - this.x), -(pz - this.z));
+      const sp = ANIMAL.FOLLOW_SPEED;
+      this.tryMove(world, -Math.sin(this.yaw) * sp * dt, 0);
+      this.tryMove(world, 0, -Math.cos(this.yaw) * sp * dt);
+      return;
+    }
+    this.wanderT -= dt;
+    if (this.wanderT <= 0) {
+      this.wanderT = 1 + Math.random() * 2;
+      if (Math.random() < 0.3) this.idleT = 0.8 + Math.random() * 1.5; // 站一会儿
+      else this.yaw = Math.random() * Math.PI * 2;                       // 换个方向接着逛
+    }
+    if (this.idleT > 0) { this.idleT -= dt; return; }
+    const sp = ANIMAL.SPEED * dt;
+    if (Math.hypot(this.x - Math.sin(this.yaw) * sp - px, this.z - Math.cos(this.yaw) * sp - pz) > ANIMAL.TAME_ROAM_DIST) {
+      this.yaw = Math.atan2(-(px - this.x), -(pz - this.z)); // 快出圈了：掉头朝玩家
+    }
+    if (!this.tryMove(world, -Math.sin(this.yaw) * sp, 0)) this.yaw += Math.PI / 2; // 撞墙就拐弯
+    if (!this.tryMove(world, 0, -Math.cos(this.yaw) * sp)) this.yaw += Math.PI / 2;
+  }
+
   private syncMesh(): void {
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.y = this.yaw;
   }
 
-  /** 搭动物模型：鸟是鸟的样子，猫是猫的样子，四脚动物是四脚的样子 */
+  /** 搭动物模型：鸟是鸟的样子，猫是猫的样子，仓鼠是仓鼠的样子，四脚动物是四脚的样子 */
   private buildMesh(): void {
     if (this.isBird) { this.buildBirdMesh(); return; }
     if (this.kind === 'cat') { this.buildCatMesh(); return; }
+    if (this.kind === 'hamster') { this.buildHamsterMesh(); return; }
     const d = KINDS[this.kind];
     // 彩色羊：身体染成羊毛的颜色，脸/腿还是原来那样
     const bodyColor = this.kind === 'sheep' ? parseInt(COLOR_CSS[this.woolId].slice(1), 16) : d.body;
@@ -338,6 +380,38 @@ export class Animal {
     box(0.07, 0.22, 0.07, 0.12, 0.11, 0.22, look.body);     // 右后腿
     const tail = box(0.06, 0.06, 0.32, 0, 0.46, 0.44, look.body); // 翘尾巴
     tail.rotation.x = 0.7;
+  }
+
+  /** 搭仓鼠（2026-12-19 用户定：腐败老鼠被胡萝卜驯服后变成的，「就变成了黄色的」）：
+   *  金黄色、圆滚滚——胖身子、圆脑袋、小圆耳、黑豆眼、粉鼻子，腮帮子鼓鼓的，尾巴只剩一小截。
+   *  个头和趴地跑的腐败老鼠差不多（头一样朝 -z） */
+  private buildHamsterMesh(): void {
+    const fur = 0xe8c23a;    // 金黄色的毛
+    const cream = 0xf7e8b0;  // 浅黄的肚皮和下半张脸（鼓出来的腮帮子）
+    const pink = 0xe89aa4;   // 耳朵内侧、鼻子、小尾巴的粉
+    const mat = (c: number) => new THREE.MeshLambertMaterial({ color: c });
+    const box = (w: number, h: number, l: number, x: number, y: number, z: number, c: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat(c));
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      this.group.add(m);
+    };
+    box(0.36, 0.18, 0.5, 0, 0.25, 0.02, fur);              // 圆滚滚的身子（上半）
+    box(0.38, 0.14, 0.44, 0, 0.1, 0.02, cream);           // 浅色肚皮（比身子宽一点、露在下半圈）
+    box(0.28, 0.24, 0.24, 0, 0.22, -0.3, fur);            // 圆脑袋
+    box(0.24, 0.12, 0.04, 0, 0.15, -0.43, cream);         // 下半张脸：鼓鼓的腮帮子
+    box(0.06, 0.06, 0.02, -0.08, 0.26, -0.43, 0x1a1a1a);  // 左黑豆眼
+    box(0.06, 0.06, 0.02, 0.08, 0.26, -0.43, 0x1a1a1a);   // 右黑豆眼
+    box(0.06, 0.04, 0.05, 0, 0.2, -0.465, pink);          // 粉鼻子（比腮帮子再凸出去一点）
+    box(0.1, 0.1, 0.05, -0.09, 0.37, -0.28, fur);         // 左小圆耳
+    box(0.1, 0.1, 0.05, 0.09, 0.37, -0.28, fur);          // 右小圆耳
+    box(0.06, 0.06, 0.02, -0.09, 0.37, -0.31, pink);      // 左耳内侧
+    box(0.06, 0.06, 0.02, 0.09, 0.37, -0.31, pink);       // 右耳内侧
+    box(0.06, 0.06, 0.08, 0, 0.16, 0.3, pink);            // 一小截尾巴
+    box(0.1, 0.07, 0.12, -0.17, 0.035, -0.16, fur);       // 左前爪（比肚皮再往外一点，露得出来）
+    box(0.1, 0.07, 0.12, 0.17, 0.035, -0.16, fur);        // 右前爪
+    box(0.1, 0.07, 0.12, -0.17, 0.035, 0.18, fur);        // 左后爪
+    box(0.1, 0.07, 0.12, 0.17, 0.035, 0.18, fur);         // 右后爪
   }
 }
 

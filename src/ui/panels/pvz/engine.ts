@@ -64,7 +64,7 @@ export class PvzSim {
   get wild(): boolean { return !!this.level.wild; }   // 狂野世界模式
   get london(): boolean { return !!this.level.london; } // 伦敦世界：水潭+火车
   get xian(): boolean { return !!this.level.xian; }   // 西安世界：兵马俑
-  get jade(): boolean { return !!this.level.jade; }   // 翡翠之城：翡翠之石 + 深绿专属地块 + 矿车轨道
+  get jade(): boolean { return !!this.level.jade; }   // 翡翠之城：翡翠之石 + 深绿地块（开挖器只能种在那儿）+ 矿车轨道
   gems = JADE_START;            // 翡翠之石（翡翠之城专属货币；普通关开局 50、BOSS 关 900，别的世界用不到）
   railTiles = new Map<string, Zombie>(); // 矿车僵尸铺下的轨道 "r,c" → 哪只矿车铺的（铺过轨道的格子不能种植物）
   whirls: Whirl[] = [];         // 旋风萝卜放出的旋风
@@ -120,10 +120,10 @@ export class PvzSim {
     let space = kind !== card;
     const cur = this.plantAt(row, col);
     const isShell = kind === 'pumpkin' || kind === 'mossbox' || kind === 'soulbox' || kind === 'jbox';
-    // 翡翠之城（2026-12-13 用户定）：最左两列是深绿专属地块，只有翡翠能源开挖器能种（套壳也不行），开挖器也只能种在那儿；
+    // 翡翠之城：最左两列是深绿地块，翡翠能源开挖器只能种在那儿（2026-12-13 用户定）。别的植物也能种在深绿地块上
+    // （2026-12-19 用户改：原来只有开挖器能种）——和普通格子一样一格一株、套壳要套在别的植物上，这格种了别的植物开挖器就放不进去；
     // 矿车僵尸铺过轨道的格子不能种植物
     const jadeTile = this.jade && col < JADE_TILES;
-    if (jadeTile && kind !== 'jexc') return '深绿地块只能种翡翠能源开挖器';
     if (kind === 'jexc' && !jadeTile) return '翡翠能源开挖器只能种在最左两列的深绿地块上';
     if (this.railTiles.has(`${row},${col}`)) return '这格铺了轨道，种不了植物';
     // 特种地板限制：毒系（外星叫紫色太空地板）只能种毒液列；狂野菇/猛猖地刺/进化菇只能种橙色地板（第5列）。

@@ -15,8 +15,10 @@ import {
   WOOL_IDS, WOOL_WHITE, COMPUTER, ENDLESS_BLOCK, ENDLESS_PICKAXE, TEA, TEA_HAY, TEA_LEAF, TEA_PLANT, LAVA, LAVA_BUCKET,
   FISH_COD, MUSHROOM_SPORE, PUMPKIN_SEED, APPLE_SAP1,
   CHIP, ICE, ICE_CREAM, ICE_CREAM_MACHINE, IRON_INGOT, RICE_GRAIN, SNOW,
+  ARMOR_HP, ENDLESS_ARMOR, GOLD_ARMOR, IRON_ARMOR, SAND_BALL, SNOW_BALL,
 } from '../blocks/data';
 import { WHITE_RADISH } from '../economy/radish';
+import { HEALTH, WIND } from '../../config';
 import { RECIPES, SMELT, UNCRAFT } from './Recipes';
 import { catOf, festOf, TutorialCat, FestTag } from './manualCats';
 
@@ -46,6 +48,14 @@ export const TUTORIALS: Tutorial[] = (() => {
   // 茶一族的两条配方走这里，茶和沙漠岩浆的说明接在它们后面
   const tailRecipes = new Set([TEA_HAY, TEA]);
   const tailEntries: Tutorial[] = [];
+  // 最后一桶（2026-12-19 起）：排在整本手册的最末尾，前面三桶里所有条目的编号都不动。
+  // 盔甲的三条配方走这里（它们的配方在 RECIPES 最末尾），不能进 tailEntries——那桶后面还接着茶/沙漠岩浆那些手写条目，会把它们挤后头
+  const endRecipes = new Set([IRON_ARMOR, GOLD_ARMOR, ENDLESS_ARMOR]);
+  const endEntries: Tutorial[] = [];
+  // 再往后一桶（2026-12-19 加风怪时开）：endEntries 里在配方循环后面还接着「盔甲怎么穿」那条说明，
+  // 新配方挤进那一桶会把它和以后手写条目的编号往后推，所以沙球/雪球的两条配方另开一桶，排在 endEntries 后面
+  const lastRecipes = new Set([SAND_BALL, SNOW_BALL]);
+  const lastEntries: Tutorial[] = [];
   for (const r of RECIPES) {
     // 7 种床的配方只差地毯颜色，合成一条讲清楚，不然手册里看着像重复
     if (BED_IDS.includes(r.out) || r.quiet) continue;
@@ -54,7 +64,9 @@ export const TUTORIALS: Tutorial[] = (() => {
     // 美食配方只能放在美食工作台上做（2026-10-28 起）
     const big = r.bench === 'food' ? '（要美食工作台）' : r.needs.length > 4 ? '（要 3×3 大合成台）' : '';
     const batch = r.scale ? '（放几个出几个）' : '';
-    (swampRecipes.has(r.out) ? swampEntries : tailRecipes.has(r.out) ? tailEntries : list).push({
+    const bucket = swampRecipes.has(r.out) ? swampEntries : tailRecipes.has(r.out) ? tailEntries
+      : endRecipes.has(r.out) ? endEntries : lastRecipes.has(r.out) ? lastEntries : list;
+    bucket.push({
       text: `合成：${needs} → ${name(r.out)}×${r.outCount}${big}${batch}`,
       icon: r.out, needs: r.needs, cat: catOf(r.out), fest: festOf(r.needs),
     });
@@ -85,13 +97,14 @@ export const TUTORIALS: Tutorial[] = (() => {
   list.push({ text: `使用：拿着稻粒对水按 L 种水稻，半天长一截；黄了挖掉收 5~10 粒，吃一粒回半颗心`, icon: RICE_SEED, cat: 'method' });
   list.push({ text: `使用：拿着胡萝卜对草地或泥土按 L 种地里；叶子底下露橙尖尖就是熟了，挖掉收 1~3 根，吃一根回 1 颗心`, icon: CARROT_SEED, cat: 'method' });
   list.push({ text: `掉落：打鸟掉生肉和羽毛——普通鸟掉 1~2 肉、虎皮鹦鹉掉 2 肉，一半概率掉同色羽毛；乌鸦必掉 1 肉 + 1 黑羽毛`, cat: 'misc' });
-  list.push({ text: `使用：拿铁桶或玻璃瓶对水按 P 盛一格水，铁桶最多装 3 格、玻璃瓶只能装 1 格（数字就是水量）；对地面按 L 倒出一格`, icon: WATER_BUCKET, cat: 'small' });
+  // 2026-12-19 用户定：倒出来的就只有这一格（悬空往下掉时整格掉下去，不会越流越多），补在桶的两条说明后面，条目编号不动
+  list.push({ text: `使用：拿铁桶或玻璃瓶对水按 P 盛一格水，铁桶最多装 3 格、玻璃瓶只能装 1 格（数字就是水量）；对地面按 L 倒出一格，倒出来的就只有这一格，悬空往下掉时整格掉下去，不会越流越多`, icon: WATER_BUCKET, cat: 'small' });
   list.push({ text: `矿石：地下石头层约 5% 会生成煤矿，挖煤矿掉 1 个煤块；煤块能做煤条（3个合1）、煤炭（2个合1）和煤粉（1个拆3），做熔炉要用煤粉`, icon: COAL_CHUNK, cat: 'misc' });
   list.push({ text: `掉落：睡醒只掉1颗碎片，${name(STAR_SHARD)}和${name(MANG_SHARD)}各有1/2概率，分别能做星能灯/芒能灯`, icon: STAR_SHARD, cat: 'misc' });
   // —— 沼泽系列：加在最后，别打乱存档里的方法顺序号 ——
   swampEntries.push({ text: '拆解：把装满液体的桶或瓶放进合成格，得到空容器和里面全部液体；一次拆一个，背包要留空位', icon: GLASS_BUCKET, cat: 'small' });
   swampEntries.push({ text: `地形：草地上有圆形沼泽，越往中间越毒——淡沼泽液、沼泽液、幻泽液、深泽液、溺泽液`, icon: SWAMP_MID, cat: 'misc' });
-  swampEntries.push({ text: `使用：拿铁桶、玻璃桶或玻璃瓶对泽液按 P 盛一格，桶最多 3 格、瓶只能 1 格，同一种才能混装；对地面按 L 倒出`, icon: GS_BUCKET_MID, cat: 'small' });
+  swampEntries.push({ text: `使用：拿铁桶、玻璃桶或玻璃瓶对泽液按 P 盛一格，桶最多 3 格、瓶只能 1 格，同一种才能混装；对地面按 L 倒出，倒出来的就只有这一格，不会越流越多`, icon: GS_BUCKET_MID, cat: 'small' });
   swampEntries.push({ text: `掉落：打僵尸有 1/20 概率掉${name(DYE_DEEPGREEN)}，黑颜料+绿颜料也能融出来`, icon: DYE_DEEPGREEN, cat: 'misc' });
   swampEntries.push({ text: `使用：药水瓶按 E 喝、按 P 扔——毒药瓶每3秒扣1血共15秒，剧毒瓶每2秒扣2血共14秒；幻药瓶让怪减速一半、每5秒扣1血共15秒，自己喝幻觉6秒；防溺瓶水下呼吸60秒`, icon: POTION_POISON, cat: 'small' });
   swampEntries.push({ text: `使用：${name(GLASS_CONE)}是小刀，攻击是拳头的 1.5 倍，但用一次有 2/3 概率碎掉`, icon: GLASS_CONE, cat: 'equip' });
@@ -107,7 +120,7 @@ export const TUTORIALS: Tutorial[] = (() => {
   // 剑的说明追加在最后，别打乱以前学会的方法编号
   list.push({ text: `战斗：剑都是「材料×2 + ${name(STICK)}×1」合成的——木剑1.5倍拳、铁/雪花/血剑2倍、金剑2.5倍、钻石剑3倍；砍一刀磨1点耐久，用完剑断。雪花剑能把怪冻慢1秒，血腥之剑偶尔砍出4倍暴击`, icon: SWORD_WOOD, cat: 'equip' });
   // 腰包做法追加在最后，别打乱以前学会的方法编号
-  list.push({ text: `装备：${name(WOOL_WHITE)}×4 + ${name(STICK)}×1 → ${name(BAG_WOOL)}（8格，穿在装备栏第二格；光放羊毛会变成地毯，记得加根木棍当包带）；羊毛腰包 + 任意颜料×1 染成同颜色的腰包，+ 玻璃/杂草/树叶/竹子/白羽毛/橡胶/芒星碎片/星星碎片 包出对应材质的腰包`, icon: BAG_WOOL, needs: [[WOOL_WHITE, 4], [STICK, 1]], cat: 'equip' });
+  list.push({ text: `装备：${name(WOOL_WHITE)}×4 + ${name(STICK)}×1 → ${name(BAG_WOOL)}（8格，穿在装备栏从头盔往下数第 4 格；光放羊毛会变成地毯，记得加根木棍当包带）；羊毛腰包 + 任意颜料×1 染成同颜色的腰包，+ 玻璃/杂草/树叶/竹子/白羽毛/橡胶/芒星碎片/星星碎片 包出对应材质的腰包`, icon: BAG_WOOL, needs: [[WOOL_WHITE, 4], [STICK, 1]], cat: 'equip' });
   // 白萝卜炒股追加在最后，别打乱以前学会的方法编号
   list.push({ text: `使用：黑色售卖机每周一卖白萝卜（进货价每个人 4~10 随机）；买回来盯着每天的回收价（每个人 2~12 随机），哪天高了全部卖出赚差价——到了下周一还没卖，萝卜会全烂掉`, icon: WHITE_RADISH, cat: 'misc' });
   // 绳索与美食工作台追加在最后，别打乱以前学会的方法编号
@@ -134,6 +147,14 @@ export const TUTORIALS: Tutorial[] = (() => {
   // 火会蔓延 + 冰淇淋机（2026-12-18 用户定）：都追在末尾，别打乱老编号
   tailEntries.push({ text: `使用：打火石点的火不再自己熄灭就完事——踩进普通红火每 1.5 秒掉半颗心，蓝灵火每 1 秒掉半颗心；火周围 3×3×3 里的草/木头/叶子/茶方块盯 5 秒也会烧起来（草先变泥土），木头能烧 50 秒、草 19 秒、叶子 7 秒、茶 9 秒，灵火烧得比红火快一半`, icon: COAL_FIRESTARTER, cat: 'method' });
   tailEntries.push({ text: `合成：${name(CHIP)}×1 + ${name(IRON_INGOT)}×5 + ${name(ICE)}×1 + ${name(HYDROGEN)}×1 → ${name(ICE_CREAM_MACHINE)}；放地上对着按 M 开机，一格放${name(SNOW)}、一格放${name(RICE_GRAIN)}就出${name(ICE_CREAM)}，机器用不坏可以一直做；吃一个 +1 饥饿 +1 颗心`, icon: ICE_CREAM_MACHINE, cat: 'equip', needs: [[CHIP, 1], [IRON_INGOT, 5], [ICE, 1], [HYDROGEN, 1]] });
+  // 盔甲怎么穿（2026-12-19 用户定）：接在三条盔甲配方后面，排在整本手册最后。血量数字从 ARMOR_HP 里取，改配置文字跟着变
+  endEntries.push({ text: `装备：三件盔甲都穿在背包里小人旁边、从头盔往下数第 2 格；僵尸、苦力怕、河豚这些怪物打你时先扣盔甲的血（格子上显示的数字就是还剩多少血），扣到 0 盔甲就碎掉——铁盔甲 ${ARMOR_HP[IRON_ARMOR]} 血、金盔甲 ${ARMOR_HP[GOLD_ARMOR]} 血（你满血 ${HEALTH.MAX_HP}），无尽盔甲打不碎。摔落、岩浆、火烧、溺水、中毒这些不经过盔甲，照旧扣你的血；盔甲的血不会自己回满`, icon: IRON_ARMOR, cat: 'equip' });
+  // 沙球 / 雪球怎么用（2026-12-19 用户定）：接在两条配方后面，排在整本手册最后。数字从 config.WIND 里取，改配置文字跟着变
+  lastEntries.push({ text: `使用：手里拿着${name(SAND_BALL)}或${name(SNOW_BALL)}按 P 扔出去，球直着飞、最多飞 ${WIND.BALL_LIFE} 秒，砸中僵尸之类的怪物扣 ${WIND.BALL_DMG} 点血。沙漠里的沙风怪会朝你扔沙球（中一下扣 ${WIND.SAND_DMG} 点血，整 1 颗心），雪地里的风雪怪会朝你扔雪球（中一下扣 ${WIND.SNOW_DMG} 点血，半颗心，${WIND.SNOW_SLOW.seconds} 秒内走路速度减半）——球撞到方块就碎，躲在方块后面砸不到；打死它们掉 ${WIND.DROP_COUNT} 个沙子/雪块和一本手册`, icon: SAND_BALL, cat: 'equip' });
   // 兜底：说明文字一模一样的只留一条
-  return [...new Map([...list, ...swampEntries, ...tailEntries].map((t) => [t.text, t])).values()];
+  return [...new Map([...list, ...swampEntries, ...tailEntries, ...endEntries, ...lastEntries].map((t) => [t.text, t])).values()];
 })();
+
+/** 某个产物的「合成：… → X」条目在 TUTORIALS 里的编号（风怪的专属手册指名要教的那一条）；手册里没有这条配方返回 -1 */
+export const recipeEntryOf = (out: number): number =>
+  TUTORIALS.findIndex((t) => t.icon === out && t.text.startsWith('合成：'));

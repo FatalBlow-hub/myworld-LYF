@@ -75,6 +75,15 @@ export const HEALTH = {
 };
 
 
+/** 盔甲（用户 2026-12-19 定）：铁盔甲 / 金盔甲 / 无尽盔甲，穿在装备栏里；僵尸这些怪物打玩家时先打在盔甲上，
+ *  盔甲的血（记在物品的耐久上）扣完了盔甲就碎。哪些东西是盔甲、各有多少血见 world/blocks/armor.ts 的 ARMOR_HP */
+export const ARMOR = {
+  SLOT: 4,         // 存档里盔甲放在装备栏数组的第几格：加在最后，老存档不用挪（面板上显示在从头盔往下第二格，顺序见 Panel 的 ARMOR_ORDER）
+  IRON_MULT: 10,   // 铁盔甲的血量 = 玩家满血的几倍
+  GOLD_MULT: 20,   // 金盔甲的血量 = 玩家满血的几倍
+};
+
+
 export const HUNGER = {
   MAX: 7,                // 饥饿条满格数（7 个鸡腿）
   DRAIN_EVERY: 60,       // 开启后每隔几秒掉 1 格饥饿

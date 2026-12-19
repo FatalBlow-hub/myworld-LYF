@@ -8,7 +8,7 @@ import { Inventory } from '../../player/Inventory';
 import { PlayerBody } from '../../player/motion/Physics';
 import { Hud } from '../../ui/hud/Hud';
 import { RecipeBook } from '../../ui/panels/RecipeBook';
-import { BLOCKS, DIY_MANUAL, MANG_SHARD, STAR_SHARD } from '../../world/blocks/Block';
+import { BLOCKS, DIY_MANUAL, MANG_SHARD, MANUAL_BALL, STAR_SHARD, isWindManual } from '../../world/blocks/Block';
 import { DIY_GOLD_MANUAL } from '../../world/recipes/GoldenItems';
 import { World } from '../../world/World';
 
@@ -47,6 +47,12 @@ export class Pickup {
           papers.push(learned.text);
           goldenPaper = true;
           hud.showMessage(learned.isNew ? '捡到金色 DIY 手册，学会黄金配方！' : '捡到金色 DIY 手册，复习了一条黄金配方！');
+        } else if (isWindManual(d.itemId)) {
+          // 风怪的专属手册（沙球 / 雪球 DIY 手册，2026-12-19）：指名学会那种球的做法，同样不进包
+          const learned = book.learnRecipe(MANUAL_BALL[d.itemId]);
+          papers.push(learned.text);
+          const ball = BLOCKS[MANUAL_BALL[d.itemId]].cn;
+          hud.showMessage(learned.isNew ? `捡到 ${BLOCKS[d.itemId].cn}，学会做${ball}了！` : `捡到 ${BLOCKS[d.itemId].cn}，复习了一遍${ball}的做法`);
         } else {
           const room = inventory.roomFor(d.itemId);
           if (room <= 0) {
@@ -97,6 +103,12 @@ export class Pickup {
       if (id === DIY_GOLD_MANUAL) {
         for (let i = 0; i < n; i++) papers.push(book.learnGolden().text);
         goldenPaper = true;
+        got.push(`${BLOCKS[id].cn}×${n}`);
+        continue;
+      }
+      if (isWindManual(id)) {
+        // 风怪的专属手册：指名学会对应球的做法，不进包（目前只从怪身上掉，这里是兜底，免得以后加进奖励时变成一件没用的东西）
+        for (let i = 0; i < n; i++) papers.push(book.learnRecipe(MANUAL_BALL[id]).text);
         got.push(`${BLOCKS[id].cn}×${n}`);
         continue;
       }

@@ -118,7 +118,7 @@ export function jadeZParts(c: C, x: number, base: number, z: Zombie, g: { s: num
   }
 }
 
-/** 翡翠之城的地面上层：最左几列深绿专属地块的矿纹 + 矿车铺下的轨道。画在地板格子上面、植物下面。
+/** 翡翠之城的地面上层：最左几列深绿地块的矿纹 + 矿车铺下的轨道。画在地板格子上面、植物下面。
  *  g 是草坪左上角和格子大小（draw.ts 的 GX/GY/CW/CH） */
 export function drawJadeGround(c: C, sim: PvzSim, g: { x: number; y: number; w: number; h: number }, tiles: number): void {
   for (let r = 0; r < ROWS; r++) for (let col = 0; col < tiles; col++) {

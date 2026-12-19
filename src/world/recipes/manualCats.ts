@@ -1,7 +1,7 @@
 /** 手册卡片分类 — 每条 DIY 方法归到哪个 Tab、要不要贴季节小标记
  *
  *  分类规则：
- *  - 装备：武器/工具/穿戴/载具（剑、镐子、轮滑鞋、腰包、坦克、打火石、玻璃锥）
+ *  - 装备：武器/工具/穿戴/载具（剑、镐子、轮滑鞋、腰包、盔甲、坦克、打火石、玻璃锥）
  *  - 建筑方块：能摆到世界里的方块（自动判定：不是纯物品的方块都算）
  *  - 食物：能吃能喝的（果汁、茶、拼盘、酒、熟食、柿子饼）
  *  - 方法：种植、驯服这类"怎么做"的玩法说明（水稻/胡萝卜/茶叶/蘑菇/树苗/南瓜西瓜/猫）
@@ -21,6 +21,8 @@ import {
   POUCH_CALAMUS, SHIELD_CALAMUS, BEAD_FIREWORK, FISH_ROD, GOLD_FISH_ROD, IRON_FISH_ROD, LEAD_ROPE, WOLF_CLAW,
   COOKING_FOOD_IDS,
   TEA,
+  ARMOR_IDS, // 盔甲（2026-12-19）：穿戴类，归装备页
+  SAND_BALL, SNOW_BALL, // 沙球/雪球（2026-12-19）：扔着打的，归装备页
 } from '../blocks/data';
 
 export type TutorialCat = 'equip' | 'build' | 'small' | 'food' | 'method' | 'misc';
@@ -31,6 +33,8 @@ const EQUIP = new Set<number>([
   GLASS_CONE, TANK, ...FIRESTARTER_IDS,
   KNIFE_MAPLE, WILLOW_TRAP, POUCH_CALAMUS, SHIELD_CALAMUS, BEAD_FIREWORK,
   FISH_ROD, GOLD_FISH_ROD, IRON_FISH_ROD, LEAD_ROPE, WOLF_CLAW, // 丝线 DIY（2026-11-01）
+  ...ARMOR_IDS, // 盔甲 DIY（2026-12-19）：铁/金/无尽盔甲
+  SAND_BALL, SNOW_BALL, // 沙球/雪球（2026-12-19）：扔着打的
 ]);
 
 const FOOD = new Set<number>([

@@ -7,7 +7,7 @@ import { GOLDEN } from '../../config';
 import { getSettings } from '../account/Settings';
 import { Atlas } from '../../render/textures/Textures';
 import { Inventory } from '../../player/Inventory';
-import { Tutorial, TUTORIALS } from '../../world/recipes/Tutorials';
+import { Tutorial, TUTORIALS, recipeEntryOf } from '../../world/recipes/Tutorials';
 import { BLOCKS, PUMPKIN, SNOWFLAKE } from '../../world/blocks/Block';
 import { TutorialCat } from '../../world/recipes/manualCats';
 import {
@@ -118,6 +118,22 @@ export class RecipeBook {
     const unknown = TUTORIALS.map((_, i) => i).filter((i) => !this.learned.has(i));
     const pool = unknown.length > 0 ? unknown : TUTORIALS.map((_, i) => i);
     const id = pool[Math.floor(Math.random() * pool.length)];
+    const isNew = !this.learned.has(id);
+    this.learned.add(id);
+    return { text: TUTORIALS[id].text, isNew };
+  }
+
+  /** 某个产物的合成方法学会了没有（风怪掉不掉专属手册看它）；手册里压根没有这条配方时当作「会了」 */
+  hasRecipe(out: number): boolean {
+    const id = recipeEntryOf(out);
+    return id < 0 || this.learned.has(id);
+  }
+
+  /** 捡到风怪的专属手册（沙球 / 雪球 DIY 手册）：指名学会这个产物的合成方法；已经会了就当复习一遍。
+   *  手册里找不到这条配方（编号对不上）时退回随机学一条，别让手册白捡 */
+  learnRecipe(out: number): { text: string; isNew: boolean } {
+    const id = recipeEntryOf(out);
+    if (id < 0) return this.learn();
     const isNew = !this.learned.has(id);
     this.learned.add(id);
     return { text: TUTORIALS[id].text, isNew };

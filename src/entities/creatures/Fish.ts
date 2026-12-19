@@ -7,6 +7,7 @@ import { World } from '../../world/World';
 import { heightAt } from '../../world/terrain/TerrainGen';
 import { collidesAABB } from '../../player/motion/Physics';
 import { rayHitBox } from '../objects/hitbox';
+import { inMobAttackRange } from '../mobs/attackRange';
 
 export type FishKind = 'clown' | 'cod' | 'salmon' | 'puffer';
 
@@ -79,11 +80,11 @@ export class Fish {
    */
   update(dt: number, world: World, px?: number, py?: number, pz?: number): boolean {
     this.stingT = Math.max(0, this.stingT - dt);
-    // 河豚扎人：够近就扎一下（在水里才扎得着）
+    // 河豚扎人：够近就扎一下（在水里才扎得着）。扎人的范围是所有怪物共用的盒子（inMobAttackRange：
+    // 以河豚自己为中心横向 2.8×2.8、从它脚底往上 3 格）；以前是半径 0.9 的球
     let stung = false;
     if (this.kind === 'puffer' && this.stingT <= 0 && px !== undefined && py !== undefined && pz !== undefined) {
-      const d = Math.hypot(px - this.x, py - this.y, pz - this.z);
-      if (d < FISH.STING_RANGE) { this.stingT = FISH.STING_COOLDOWN; stung = true; }
+      if (inMobAttackRange(this.x, this.y, this.z, px, py, pz)) { this.stingT = FISH.STING_COOLDOWN; stung = true; }
     }
 
     if (!this.inWater(world, this.x, this.y, this.z)) {

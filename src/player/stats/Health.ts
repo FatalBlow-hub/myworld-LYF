@@ -44,12 +44,18 @@ export class Health {
   private atkMult = 1;
   /** 伤害拦截器（菖蒲护盾）：传入原伤害返回实扣血量（0 = 这次全挡了）；不设就原样扣 */
   damageBlocker: ((amount: number) => number) | null = null;
+  /** 怪物攻击拦截器（盔甲，2026-12-19）：和 damageBlocker 同一个约定，但只在 damage(..., mob = true) 时过。
+   *  排在护盾前面：怪物打来的伤害先落到盔甲上，剩下的再过护盾、扣血 */
+  mobDamageFilter: ((amount: number) => number) | null = null;
 
   constructor(private mode: GameMode, private onRespawn?: () => void) {}
 
-  /** 统一的伤害入口：摔落/溺水/以后的怪物攻击都走这里 */
-  damage(amount: number): boolean {
+  /** 统一的伤害入口：摔落/溺水/怪物攻击都走这里。
+   *  mob = true 表示这一下是怪物打的（僵尸挠、苦力怕炸、河豚扎）：创造模式和免伤期间在下面第一行就挡掉，不惊动盔甲；
+   *  挡不住的先过盔甲（mobDamageFilter），剩下的再过菖蒲护盾（damageBlocker） */
+  damage(amount: number, mob = false): boolean {
     if (this.mode === 'creative' || this.invincible > 0) return false;
+    if (mob && this.mobDamageFilter) amount = this.mobDamageFilter(amount);
     if (this.damageBlocker) amount = this.damageBlocker(amount);
     if (amount <= 0) return false;
     this.hp = Math.max(0, this.hp - amount);

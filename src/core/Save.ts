@@ -13,7 +13,7 @@ import type { ShopQuota } from '../world/economy/shopLimits';
 import { Hunger } from '../player/stats/Hunger';
 import { Inventory } from '../player/Inventory';
 import { PlayerBody } from '../player/motion/Physics';
-import { ENDLESS_PICKAXE, FISH_ROD_USES, ROLLER_SKATES, Slots, Stack, SWORD_OF, WILLOW_BRANCH, WILLOW_LEAVES } from '../world/blocks/Block';
+import { ARMOR_HP, ENDLESS_PICKAXE, FISH_ROD_USES, ROLLER_SKATES, Slots, Stack, SWORD_OF, WILLOW_BRANCH, WILLOW_LEAVES } from '../world/blocks/Block';
 import { FurnaceState, World } from '../world/World';
 import { SPORE_GROW_SECONDS, SPORE_PLANT_IDS } from '../world/terrain/mushrooms';
 import { Zombie, ZombieKind } from '../entities/mobs/Zombie';
@@ -110,11 +110,16 @@ export function migrateSave(d: SaveData): SaveData {
   });
 }
 
+/** 第一视角 / 第三视角（2026-12-19 用户定：第一视角也要有存档，刷新/重进还按上次玩的视角） */
+export type ViewMode = 'third' | 'first';
+
 export interface SaveData {
   v: number;
   mode: GameMode;
   /** 是否曾开启过创造模式（只要选过或切到过创造模式就置 true；老档默认 false） */
   everCreative?: boolean;
+  /** 视角；旧存档没有这个字段 = 第三视角（开局默认） */
+  view?: ViewMode;
   /** 专属岛屿类型（新建档随机分配，老档在 migrateSave 补随机默认） */
   islandType?: IslandType;
   /** 岛币余额（大厅机器买卖用；老档没有就 0 元起） */
@@ -318,6 +323,8 @@ export async function syncServerSave(name: string): Promise<SaveData | null> {
 export function buildSave(g: {
   mode: GameMode;
   everCreative?: boolean;
+  /** 第一/第三视角；不传就不写这个字段 */
+  view?: ViewMode;
   islandType: IslandType;
   coins: number;
   character?: CharacterKind;
@@ -359,6 +366,7 @@ export function buildSave(g: {
     v: SAVE_VERSION,
     mode: g.mode,
     everCreative: g.everCreative || g.mode === 'creative',
+    view: g.view,
     islandType: g.islandType,
     coins: Math.round(g.coins * 100) / 100,
     character: g.character,
@@ -437,6 +445,7 @@ export function applySave(
     if (stack && stack.id in SWORD_OF && stack.durability == null) stack.durability = SWORD_OF[stack.id].uses;
     if (stack && stack.id in FISH_ROD_USES && stack.durability == null) stack.durability = FISH_ROD_USES[stack.id];
     if (stack && stack.id === ENDLESS_PICKAXE && stack.durability == null) stack.durability = Infinity; // 无尽之镐：JSON 存不住 Infinity，读档补回
+    if (stack && stack.id in ARMOR_HP && stack.durability == null) stack.durability = ARMOR_HP[stack.id]; // 盔甲（2026-12-19）：血量记在耐久上，无尽盔甲的 Infinity 同样存不住，读档补回
   };
   for (const slots of [inv.hotbar, inv.storage, inv.armor, inv.craftIn, inv.craftBig]) {
     slots.forEach(normalizeSword);

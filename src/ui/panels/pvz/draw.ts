@@ -57,7 +57,7 @@ export function drawPvz(c: CanvasRenderingContext2D, sim: PvzSim, sel: number, b
   // 背景：白天草地（外星深蓝夜空 / 狂野黄昏 / 伦敦灰地 / 西安红黄 / 翡翠之城墨绿）
   c.fillStyle = sim.jade ? '#1f4a3a' : sim.alien ? '#141c44' : sim.wild ? '#5a3a1a' : sim.london ? '#3a3f44' : sim.xian ? '#7a2a1a' : '#2a5424';
   c.fillRect(0, 0, PVZ_W, PVZ_H);
-  // 草坪格子（翡翠之城：淡绿和纯白交错，最左两列是深绿专属地块——只有翡翠能源开挖器能种）
+  // 草坪格子（翡翠之城：淡绿和纯白交错，最左两列是深绿地块——翡翠能源开挖器只能种在那儿，别的植物也能种）
   for (let r = 0; r < ROWS; r++) for (let col = 0; col < COLS; col++) {
     c.fillStyle = sim.jade ? (col < JADE_TILES ? '#1e6b3c' : (r + col) % 2 ? '#c8f5c0' : '#ffffff')
       : sim.waterTiles.has(`${r},${col}`) ? '#2a5a8a'

@@ -1,7 +1,7 @@
-/** 生物战斗 — 玩家挥拳/用玻璃锥/拿剑攻击，并处理羊/猫的 M 键互动 */
+/** 生物战斗 — 玩家挥拳/用玻璃锥/拿剑攻击，并处理羊/猫的 M 键互动，以及拿胡萝卜驯服腐败老鼠 */
 
-import { ANIMAL, CONE } from '../../config';
-import { BLOCKS, GLASS_CONE, LEAD_ROPE, ROPE, SWORD_OF } from '../../world/blocks/Block';
+import { ANIMAL, CONE, HAMSTER } from '../../config';
+import { BLOCKS, CARROT, GLASS_CONE, LEAD_ROPE, ROPE, SWORD_OF } from '../../world/blocks/Block';
 import { PlayerBody } from '../../player/motion/Physics';
 import { Controller } from '../../player/motion/Controller';
 import { Inventory } from '../../player/Inventory';
@@ -78,6 +78,14 @@ export class MobCombat {
       }
       return;
     }
+    // 手里拿胡萝卜对准腐败老鼠按 M（2026-12-19 用户定；用户定了不写进手册）：一根胡萝卜 50% 把它驯服成仓鼠。
+    // 排在牵引绳索后面：拿着绳索按 M 还是拴老鼠；挑战房里的老鼠不归这套（和拴绳索一样）。
+    // dead 要判：上面按着攻击键时同一帧会先把老鼠打死（它只有 1 滴血），死老鼠不能再变仓鼠
+    if (mob.mob instanceof Zombie && mob.mob.kind === 'rat' && !mob.mob.inChallenge && !mob.mob.dead
+        && this.inventory.hotbar[this.slot()]?.id === CARROT && this.controller.take('door')) {
+      this.tameRat(mob.mob);
+      return;
+    }
     // 手里拿绳索对准动物按 M：拴住/放开（所有动物都能拴，不等同于驯服）
     if (useAnimalRope && mob.mob instanceof Animal && this.inventory.hotbar[this.slot()]?.id === ROPE
         && this.controller.take('door')) {
@@ -86,6 +94,22 @@ export class MobCombat {
     }
     if (mob.mob instanceof Animal && (mob.mob.kind === 'sheep' || mob.mob.kind === 'cat') && this.controller.take('door')) {
       useSheep(mob.mob);
+    }
+  }
+
+  /** 拿胡萝卜驯服腐败老鼠（2026-12-19 用户定）：一根胡萝卜 50% 成功——腐败老鼠原地变成金黄色的仓鼠，
+   *  一直跟着玩家；没成功胡萝卜也算被它吃了。创造模式不消耗胡萝卜（和驯羊/驯猫一样） */
+  private tameRat(rat: Zombie): void {
+    const s = this.inventory.hotbar[this.slot()]!;
+    if (!this.inventory.infinite) {
+      s.count--;
+      if (s.count <= 0) this.inventory.hotbar[this.slot()] = null;
+    }
+    if (Math.random() < HAMSTER.TAME_CHANCE) {
+      this.mobs.tameRat(rat);
+      this.hud.showMessage('腐败老鼠变成了仓鼠！它会一直跟着你');
+    } else {
+      this.hud.showMessage('腐败老鼠把胡萝卜吃了，没驯服成功');
     }
   }
 }

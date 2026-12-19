@@ -1,20 +1,32 @@
 /** 背包面板 — 按 9 打开：装备栏+3D 小人 / 2×2 合成（含拆解）/ 3×9 储物 / 快捷栏；对着工作台按 M 变成 3×3 大合成台。鼠标左键拿放，键盘 4/6 选格子、K 分一个 */
 
-import { ALL_ITEMS, ALL_SWORD_IDS, BLACK_PICKAXE, BLOCKS, COMPUTER, ENDLESS_PICKAXE, GLASS_CONE, GOLD_PICKAXE, LIQUID_FILL, ROLLER_SKATES, WAISTBAG_SLOT, isWaistbag } from '../../world/blocks/Block';
+import { ALL_ITEMS, ALL_SWORD_IDS, ARMOR_HP, BLACK_PICKAXE, BLOCKS, COMPUTER, ENDLESS_PICKAXE, GLASS_CONE, GOLD_PICKAXE, LIQUID_FILL, ROLLER_SKATES, WAISTBAG_SLOT, isArmor, isHeadwear, isWaistbag, isWornArmor } from '../../world/blocks/Block';
 import { CraftMatch, matchCraft } from '../../world/recipes/Recipes';
+import { scaleMismatchHint } from '../../world/recipes/craftHints';
 import { Atlas } from '../../render/textures/Textures';
 import { Inventory, Slots, stackMaxFor } from '../../player/Inventory';
 import { Controller } from '../../player/motion/Controller';
-import { SKATES, STACK_MAX, WAISTBAG } from '../../config';
+import { ARMOR, SKATES, STACK_MAX, WAISTBAG } from '../../config';
 import { CHARACTER_NAMES, CharacterKind } from '../../entities/creatures/Character';
 import { CharacterPreview } from './CharacterPreview';
 import { createHeldEl, bindSlot, renderStack } from '../hud/slots';
 import { isMobile } from '../touch/Platform';
 
-const ARMOR_NAMES = ['头盔', '腰包', '武器（剑/镐）', '靴子'];
 /** 装备栏第 3 格只收武器类：剑（含樱花/无尽）、金稿/黑稿/无尽镐、玻璃锥 */
 const isWeapon = (id: number): boolean => ALL_SWORD_IDS.includes(id)
   || id === GOLD_PICKAXE || id === BLACK_PICKAXE || id === ENDLESS_PICKAXE || id === GLASS_CONE;
+
+/** 装备栏在面板上从上往下怎么排：at = inv.armor 的存档下标，fits = 这格只收什么，title = 鼠标放上去的说明。
+ *  2026-12-19 加了盔甲格：盔甲显示在从头盔往下第 2 格，剑和镐照旧第 3 格，腰包挪到第 4 格（靴子第 5 格）。
+ *  存档下标没动（盔甲记在数组最后），老存档直接能用；想换摆法只改这张表。
+ *  头盔格原来什么都收（等于多一格储物），同一天改成只收狼之利爪 / 菖蒲护盾 / 菖蒲香囊（用户定） */
+const ARMOR_SLOTS: { at: number; fits: (id: number) => boolean; title: string }[] = [
+  { at: 0, fits: isHeadwear, title: '头盔（只能戴狼之利爪 / 菖蒲护盾 / 菖蒲香囊）' },
+  { at: ARMOR.SLOT, fits: isArmor, title: '盔甲（怪物打你先扣盔甲的血；数字是还剩多少血，扣到 0 就碎；无尽盔甲打不碎）' },
+  { at: 2, fits: isWeapon, title: '武器（剑/镐放这格才生效，拿手上不管用）' },
+  { at: WAISTBAG_SLOT, fits: isWaistbag, title: '腰包（穿上后增加储物格）' },
+  { at: 3, fits: (id: number) => id === ROLLER_SKATES, title: '靴子（只能放轮滑鞋）' },
+];
 
 /** 面板要用的人物信息：现在是谁、点一下换成谁（存档由外面负责写） */
 export interface AvatarHost {
@@ -40,6 +52,8 @@ export class Panel {
   /** 装备栏旁边那个 3D 小人（懒建 WebGL 上下文，面板关了停渲染） */
   private preview = new CharacterPreview();
   visible = false;
+  /** 合成格点不出东西时的提示（比如泡茶的瓶子和茶叶数量不一样多），由外面接到 HUD 上 */
+  onNotice: ((text: string) => void) | null = null;
 
   constructor(private inv: Inventory, private atlas: Atlas, private avatar?: AvatarHost) {
     this.el = document.createElement('div');
@@ -122,12 +136,11 @@ export class Panel {
     left.className = 'inv-left';
     const armorCol = document.createElement('div');
     armorCol.className = 'armor-col';
-    this.inv.armor.forEach((_, i) => {
-      const fits = i === WAISTBAG_SLOT ? isWaistbag : i === 3 ? (id: number) => id === ROLLER_SKATES : i === 2 ? isWeapon : undefined;
-      const s = this.makeSlot(this.inv.armor, i, fits);
-      s.title = i === WAISTBAG_SLOT ? '腰包（穿上后增加储物格）' : i === 3 ? '靴子（只能放轮滑鞋）' : i === 2 ? '武器（剑/镐放这格才生效，拿手上不管用）' : ARMOR_NAMES[i];
+    for (const { at, fits, title } of ARMOR_SLOTS) {
+      const s = this.makeSlot(this.inv.armor, at, fits);
+      s.title = title;
       armorCol.appendChild(s);
-    });
+    }
     left.appendChild(armorCol);
     left.appendChild(this.buildAvatar());
     top.appendChild(left);
@@ -174,9 +187,10 @@ export class Panel {
       img.src = this.atlas.iconFor(id);
       cell.appendChild(img);
       const take = (n: number) => {
-        // 创造模式拿到的轮滑鞋也只有一双，耐久是 3 次
+        // 创造模式拿到的轮滑鞋也只有一双，耐久是 3 次；盔甲同理只有一件，血量记在耐久上
         this.inv.held = id === ROLLER_SKATES
           ? { id, count: 1, durability: SKATES.MAX_FALLS }
+          : isArmor(id) ? { id, count: 1, durability: ARMOR_HP[id] }
           : { id, count: n };
         this.refresh();
       };
@@ -261,20 +275,34 @@ export class Panel {
       if (m) {
         this.inv.craft(m, this.craftGrid());
         this.refresh();
+        return;
       }
+      // 结果格是空的还被点了，看看是哪种情况，说清楚差在哪：
+      // ① 格子里有挨过打的盔甲（血量不满的盔甲拆不回材料）；② 「放几个出几个」的配方材料数量不一样多（比如 1 个瓶子 + 2 个茶叶）
+      if (this.craftGrid().some(isWornArmor)) { this.onNotice?.('挨过打的盔甲拆不回材料（血量不满），满血的才能拆'); return; }
+      const counts = this.gridCounts();
+      const hint = counts.size ? scaleMismatchHint(counts, this.benchMode === 'food' ? 'food' : 'none') : null;
+      if (hint) this.onNotice?.(hint);
     };
     bindSlot(el, takeResult, takeResult); // 右键/长按点结果格也是合成
     return el;
   }
 
-  private currentMatch(): CraftMatch | null {
+  /** 合成格里每种东西各有几个 */
+  private gridCounts(): Map<number, number> {
     const counts = new Map<number, number>();
     this.craftGrid().forEach((s) => {
       if (s) counts.set(s.id, (counts.get(s.id) ?? 0) + s.count);
     });
+    return counts;
+  }
+
+  private currentMatch(): CraftMatch | null {
+    const counts = this.gridCounts();
     if (counts.size === 0) return null;
     // 开过机的电脑放进合成格，不给拆解结果（拆成芯片和铁粒，它上面的存档就找不回来了；没开过机的新电脑照旧能拆）
     if (this.craftGrid().some((s) => s?.id === COMPUTER && !!s.pc)) return null;
+    if (this.craftGrid().some(isWornArmor)) return null; // 挨过打的盔甲不给拆解结果（满血的照旧能拆回材料）
     if (this.craftGrid().some((s) => s && s.id in LIQUID_FILL) && this.craftGrid().filter(Boolean).length !== 1) return null;
     return matchCraft(counts, this.craftGrid(), this.benchMode === 'food' ? 'food' : 'none');
   }
