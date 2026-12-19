@@ -55,9 +55,10 @@ const KIND_STATS: Record<ZombieKind, { speed: number; damage: number; hp: number
   corrupt: { speed: 0, damage: 0, hp: CORRUPT.HP },   // 不走路不挠人，只会吐老鼠
   rat: { speed: RAT.SPEED, damage: ZOMBIE.DAMAGE, hp: RAT.HP },
   ghost: { speed: GHOST.SPEED, damage: GHOST.DAMAGE, hp: GHOST.HP },
-  // 风怪：血量和走路速度跟普通僵尸一样（用户定），不贴身挠人所以伤害是 0——它打人靠扔球（球的伤害在 config.WIND）
-  sandwind: { speed: ZOMBIE.SPEED, damage: 0, hp: ZOMBIE.HP },
-  snowwind: { speed: ZOMBIE.SPEED, damage: 0, hp: ZOMBIE.HP },
+  // 风怪：走路速度跟普通僵尸一样，血量是它的 WIND.HP_MULT 倍（2026-12-19 用户先说和僵尸一样、当晚改成 5 倍）；
+  // 不贴身挠人所以伤害是 0——它打人靠扔球（球的伤害在 config.WIND）
+  sandwind: { speed: ZOMBIE.SPEED, damage: 0, hp: ZOMBIE.HP * WIND.HP_MULT },
+  snowwind: { speed: ZOMBIE.SPEED, damage: 0, hp: ZOMBIE.HP * WIND.HP_MULT },
 };
 
 export class Zombie {
@@ -167,7 +168,7 @@ export class Zombie {
     const dist = Math.hypot(ddx, ddz);
 
     if (isWindKind(this.kind) && !this.leashed) {
-      // 风怪不贴身挠人：盯着玩家、保持 3 格、隔 3 秒扔一个球（逻辑在 wind.ts）。被绳索拴住的走下面「跟着主人走」那条
+      // 风怪不贴身挠人：盯着玩家、保持 3 格、按 WIND.THROW_EVERY 的间隔扔球（逻辑在 wind.ts）。被绳索拴住的走下面「跟着主人走」那条
       this.actWind(world, px, py, pz, speed, dt, hostile);
     } else if (this.kind === 'star') {
       // 星空尸没有速度不会走路：看到玩家就每 3 秒瞬移到他身边（被拴住时也照瞬移，算跟着主人走）
@@ -232,7 +233,7 @@ export class Zombie {
   }
 
   /** 风怪的行动（沙风怪 / 风雪怪共用，用户 2026-12-19 定）：玩家进到它 5×5×5 里就盯上，之后脸朝着玩家、和他保持 3 格
-   *  （近了倒退、远了追），每 3 秒举一次旗子扔球（windThrow，球由 Mobs 交给 Balls 扔）；没盯上时和普通僵尸一样瞎逛。
+   *  （近了倒退、远了追），按 WIND.THROW_EVERY 的间隔举一次旗子扔球（windThrow，球由 Mobs 交给 Balls 扔）；没盯上时和普通僵尸一样瞎逛。
    *  hostile = false（春卷/圣诞甜饼的负面豁免之类）时不会新盯上玩家 */
   private actWind(world: World, px: number, py: number, pz: number, speed: number, dt: number, hostile: boolean): void {
     const sees = hostile && windSees(this.x, this.y, this.z, px, py, pz);

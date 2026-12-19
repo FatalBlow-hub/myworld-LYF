@@ -1,6 +1,6 @@
 /** 风怪（沙风怪 / 风雪怪）— 2026-12-19 用户设定：沙漠里刷沙风怪、雪地里刷风雪怪，沙子色 / 雪色的龙卷风顶着个僵尸头，
  *  没有脚，隔着距离朝玩家扔球。两种怪都是 Zombie 的一种 kind（打它、拴它、存档都跟着僵尸走），这里只放它们共用的几段逻辑：
- *  哪块地面刷哪种、5×5×5 里发现玩家、保持 3 格每 3 秒扔一个、打死掉什么。模型在 windMesh.ts，数值在 config.WIND */
+ *  哪块地面刷哪种、5×5×5 里发现玩家、保持 3 格按 WIND.THROW_EVERY 的间隔扔球、打死掉什么。模型在 windMesh.ts，数值在 config.WIND */
 
 import { WIND, ZOMBIE } from '../../config';
 import { SAND, SNOW } from '../../world/blocks/Block';
