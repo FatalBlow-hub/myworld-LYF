@@ -123,13 +123,22 @@ export class FireSystem {
     this.fires.delete(key);
   }
 
-  /** 玩家是不是踩在火里：红火/灵火分别返回颜色，都没有返回 null（Health 按不同节奏扣血） */
+  /** 玩家身体（含下半身/腿）有没有碰到火：按整个身体 AABB 和火焰格相交判定，不以脚中心点为准。
+   *  红火/灵火分别返回颜色，都没碰到返回 null（Health 按不同节奏扣血）。
+   *  身体 AABB 以脚 (px,py,pz) 为底面中心，宽 PLAYER.WIDTH、高 PLAYER.HEIGHT；
+   *  火焰占格子 (x,y,z) 的整格平面范围、竖直方向 y ~ y+FIRE.HEIGHT。 */
   fireAt(px: number, py: number, pz: number): FlameColor | null {
+    const hw = PLAYER.WIDTH / 2;
+    const pMinX = px - hw, pMaxX = px + hw;
+    const pMinZ = pz - hw, pMaxZ = pz + hw;
+    const pMinY = py, pMaxY = py + PLAYER.HEIGHT;
     let hit: FlameColor | null = null;
     for (const [key, fire] of this.fires) {
       const [x, y, z] = parseKey(key);
-      if (Math.hypot(px - (x + 0.5), pz - (z + 0.5)) > 0.9) continue;
-      if (py + PLAYER.HEIGHT <= y + 0.15 || py >= y + FIRE.HEIGHT) continue;
+      // 水平：身体方盒和火格子有重叠（腿擦到格子边缘也算）
+      if (pMaxX <= x || pMinX >= x + 1 || pMaxZ <= z || pMinZ >= z + 1) continue;
+      // 竖直：身体从脚到头整个高度，和火焰段 y ~ y+FIRE.HEIGHT 有重叠（下半身碰到也算）
+      if (pMaxY <= y + 0.15 || pMinY >= y + FIRE.HEIGHT) continue;
       if (fire.color === 'blue') return 'blue'; // 灵火伤害更高，重叠时按灵火算
       hit = 'red';
     }
