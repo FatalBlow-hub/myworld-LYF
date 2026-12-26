@@ -9,10 +9,10 @@ import { PlayerBody } from '../../player/motion/Physics';
 import { World } from '../../world/World';
 import { Hud } from '../../ui/hud/Hud';
 import { Inventory } from '../../player/Inventory';
-import { isSolid, BLOCKS, BEAD_FIREWORK, CHUNK_ROLL, HARVEST_PLATTER, POUCH_CALAMUS, SHIELD_CALAMUS, XMAS_COOKIE } from '../../world/blocks/Block';
-import { CHUNK } from '../../config';
+import { BLOCKS, BEAD_FIREWORK, CHUNK_ROLL, HARVEST_PLATTER, POUCH_CALAMUS, SHIELD_CALAMUS, XMAS_COOKIE } from '../../world/blocks/Block';
 import type { Atlas } from '../../render/textures/Textures';
 import { monthInSeason, type GameDate, type Season } from '../loops/Calendar';
+import { pickNpcSpot } from './npcSpot';
 
 /** 手册只用到这两下：查关键词学没学过 / 按关键词学 */
 interface BookLike {
@@ -60,41 +60,22 @@ export class TravelerSystem {
     if (this.traveler && this.traveler.season !== want) this.hide();
     const body = this.ctx.body();
     if (!this.traveler && want && body) {
-      const spot = this.pickSpot(body);
-      this.traveler = new Traveler(want, spot.x, this.groundAt(spot.x, spot.z, spot.y + 3), spot.z);
+      const spot = pickNpcSpot(this.ctx.world(), body, this.ctx.spawn(), SEASON_FOOD.TRAVELER_NEAR, SEASON_FOOD.TRAVELER_FAR);
+      this.traveler = Traveler.seasonal(want, spot.x, spot.y, spot.z);
       this.ctx.scene.add(this.traveler.group);
     }
     this.traveler?.update(dt, this.ctx.body()?.x ?? 0, this.ctx.body()?.z ?? 0);
   }
 
-  /** 玩家周围 8~12 格的环带里挑一个有实地的点；8 个方位都落空（四面全是海）就退回复活点旁 */
-  private pickSpot(body: PlayerBody): { x: number; y: number; z: number } {
-    for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2 + Math.random() * 0.5;
-      const d = 8 + Math.random() * 4;
-      const x = body.x + Math.cos(ang) * d, z = body.z + Math.sin(ang) * d;
-      const y = this.solidGround(x, z, body.y + 6);
-      if (y !== null) return { x, y, z };
-    }
-    const s = this.ctx.spawn();
-    return { x: s.x + 2.5, y: s.y, z: s.z + 0.5 };
-  }
-
-  /** 从 fromY 往下扫到第一个实心方块，返回它上面那格的 y；全是空气/水就返回 null（落不了脚） */
-  private solidGround(x: number, z: number, fromY: number): number | null {
-    const bx = Math.floor(x), bz = Math.floor(z);
-    for (let y = Math.min(CHUNK.HEIGHT - 1, Math.floor(fromY)); y >= 0; y--) {
-      if (isSolid(this.ctx.world().getBlock(bx, y, bz))) return y + 1;
-    }
-    return null;
-  }
+  /** 商人选落脚点时避开旅者。 */
+  get position() { return this.traveler?.group.position; }
 
   /** 测试钩子：旅者在不在场 + 位置（自动化验收用，正常玩法不走这里） */
   debugInfo(): { present: boolean; season?: Season; x?: number; y?: number; z?: number } {
     const t = this.traveler;
     if (!t) return { present: false };
     const p = t.group.position;
-    return { present: true, season: t.season, x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) };
+    return { present: true, season: t.season ?? undefined, x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) };
   }
 
   hide(): void {
@@ -106,22 +87,13 @@ export class TravelerSystem {
 
   /** 站在旅者旁边按 M 对话（Game 的 tick 里先把 door 键吃掉，免得同时触发方块的"使用"） */
   tryTalk(): void {
-    if (!this.traveler || this.ctx.sceneMode() !== 'island' || !this.ctx.controller.isDown('door')) return;
+    if (!this.traveler || this.ctx.sceneMode() !== 'island') return;
     const t = this.traveler.group.position;
     const b = this.ctx.body();
     if (!b) return;
     if (Math.hypot(b.x - t.x, b.z - t.z) < SEASON_FOOD.TALK_DIST && this.ctx.controller.take('door')) {
       this.talkToTraveler();
     }
-  }
-
-  /** 从 (fromY) 往下找第一个实心方块，返回它上面那格的 y（放 NPC 用） */
-  private groundAt(x: number, z: number, fromY: number): number {
-    const bx = Math.floor(x), bz = Math.floor(z);
-    for (let y = Math.min(CHUNK.HEIGHT - 1, Math.floor(fromY)); y >= 0; y--) {
-      if (isSolid(this.ctx.world().getBlock(bx, y, bz))) return y + 1;
-    }
-    return fromY;
   }
 
   /** 跟旅者说话：按当季列出可解锁的配方 */

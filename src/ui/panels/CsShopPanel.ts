@@ -3,6 +3,8 @@
  *  七样货：玻璃锥 / 弹药 / 闪光弹 / 手雷 / 步枪 / 毒药瓶 / AK47。
  *  CS 币不够的按钮灰掉；它跟岛币商店是两套钱，不通用。 */
 
+import { panelTitle } from '../theme/panelTitle';
+import { itemIcon } from '../hud/itemIcon';
 import { CS } from '../../config';
 import { Atlas } from '../../render/textures/Textures';
 import { AK47, AMMO, BLOCKS, FLASHBANG, GLASS_CONE, GRENADE, RIFLE, TOXIC_BOTTLE } from '../../world/blocks/Block';
@@ -61,14 +63,15 @@ export class CsShopPanel {
     const t = document.createElement('p');
     t.className = 'inv-sub';
     t.textContent = `CS 商店 · ${this.cs()} CS 币`;
-    this.win.appendChild(t);
+    this.win.append(panelTitle(t, 'coin', () => this.close()));
 
     for (const g of GOODS) {
       const row = document.createElement('div');
+    row.className = 'trade-row';
       row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:4px 2px;';
 
       const img = document.createElement('img');
-      img.src = this.atlas.iconFor(g.id);
+      img.src = itemIcon(this.atlas, g.id);
       img.style.cssText = 'width:32px;height:32px;image-rendering:pixelated;';
       row.appendChild(img);
 

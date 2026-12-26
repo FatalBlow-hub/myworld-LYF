@@ -1,6 +1,6 @@
 /** 生命 — 血条、氧气、伤害结算；创造模式同一套事件进来但全部免疫 */
 
-import { EAT_HP, FIRE, FoodEffect, HEALTH, SWAMP_HURT, SWAY } from '../../config';
+import { EAT_HP, FIRE, FoodEffect, HEALTH, SEASON_FOOD, SURVIVAL, SWAMP_HURT, SWAY } from '../../config';
 import { LAVA, SWAMP_DEEP, SWAMP_LIGHT, SWAMP_MID, SWAMP_PHANTOM } from '../../world/blocks/Block';
 import { PlayerBody } from '../motion/Physics';
 import { TimedEffects } from './TimedEffects';
@@ -12,6 +12,7 @@ export interface HealthEvents {
   died: boolean;
   /** 本帧受伤了吗（HUD 可以闪一下） */
   hurt: boolean;
+  cause?: string;
 }
 
 /** 每种泽液的扣血节奏表（溺泽液不在表里——它是"水"，憋气扣血走溺水那套） */
@@ -29,6 +30,16 @@ export class Health {
   private drownTimer = 0;
   private invincible = 0;
   private regenT = 0; // 自动回血计时
+  private field = false;
+  private mobGuardT = 0;
+  private spawnGuardT = 0;
+  private recoveryT = SURVIVAL.RECOVERY_DELAY;
+  private recovering = false;
+  private lowAir = false;
+  /** 仅用于当前重生提示，记录盔甲、护盾结算后的致命伤害。 */
+  fatalHit?: { before: number; amount: number };
+  /** 只通知实际扣血和治疗。读档、场景初始化及重生直接设置 hp，静默同步。 */
+  onHpChange?: (before: number, after: number) => void;
   private swampT = 0; // 泡在泽液里的扣血计时
   private fireT = 0;  // 踩在火里的扣血计时（红火 1.5 秒、灵火 1 秒各扣半颗心）
   private fireId = 0; // 上一帧踩的火，中途换火/离火都重新计时
@@ -54,24 +65,44 @@ export class Health {
    *  mob = true 表示这一下是怪物打的（僵尸挠、苦力怕炸、河豚扎）：创造模式和免伤期间在下面第一行就挡掉，不惊动盔甲；
    *  挡不住的先过盔甲（mobDamageFilter），剩下的再过菖蒲护盾（damageBlocker） */
   damage(amount: number, mob = false): boolean {
-    if (this.mode === 'creative' || this.invincible > 0) return false;
+    if (this.mode === 'creative' || this.hp <= 0 || this.invincible > 0 || this.spawnGuardT > 0) return false;
+    if (mob && this.mobGuardT > 0) return false;
     if (mob && this.mobDamageFilter) amount = this.mobDamageFilter(amount);
     if (this.damageBlocker) amount = this.damageBlocker(amount);
     if (amount <= 0) return false;
-    this.hp = Math.max(0, this.hp - amount);
+    this.changeHp(-amount);
+    if (mob && this.field) this.mobGuardT = SURVIVAL.HIT_GUARD;
     return true;
   }
 
+  private changeHp(delta: number): void {
+    const before = this.hp;
+    this.hp = Math.min(HEALTH.MAX_HP, Math.max(0, before + delta));
+    if (before === this.hp) return;
+    if (this.hp < before) {
+      if (this.hp === 0) this.fatalHit = { before, amount: -delta };
+      this.recoveryT = SURVIVAL.RECOVERY_DELAY;
+    }
+    this.onHpChange?.(before, this.hp);
+  }
+
   get hearts(): number {
-    return Math.ceil(this.hp / 2);
+    return this.hp / HEALTH.HP_PER_HEART;
   }
 
   get showStats(): boolean {
     return this.mode === 'survival';
   }
 
-  update(dt: number, body: PlayerBody, fallDistance: number): HealthEvents {
+  update(dt: number, body: PlayerBody, fallDistance: number, field = false, fed = true): HealthEvents {
     const ev: HealthEvents = { died: false, hurt: false };
+    const hurt = (amount: number, cause: string) => {
+      if (this.damage(amount)) { ev.hurt = true; ev.cause = cause; }
+    };
+    this.field = field && this.showStats;
+    // 帧间隔累减会有浮点尾差，到 0.5 秒边界就允许下一击。
+    this.mobGuardT = this.field && this.mobGuardT - dt > 1e-9 ? this.mobGuardT - dt : 0;
+    this.spawnGuardT = this.field ? Math.max(0, this.spawnGuardT - dt) : 0;
     this.invincible = Math.max(0, this.invincible - dt);
     this.noHungerT = Math.max(0, this.noHungerT - dt);
     this.cleanseT = Math.max(0, this.cleanseT - dt);
@@ -85,7 +116,7 @@ export class Health {
       this.swampT += dt;
       while (this.swampT + 1e-9 >= rule.every) {
         this.swampT = Math.max(0, this.swampT - rule.every);
-        if (this.damage(rule.dmg)) ev.hurt = true;
+        hurt(rule.dmg, body.swampId === LAVA ? '岩浆' : '泽液');
       }
       if (body.swampId === SWAMP_PHANTOM) body.swayT = SWAY.LINGER; // 泡幻泽液一直头晕
     } else {
@@ -99,19 +130,19 @@ export class Health {
       this.fireT += dt;
       while (this.fireT + 1e-9 >= fireEvery) {
         this.fireT = Math.max(0, this.fireT - fireEvery);
-        if (this.damage(FIRE.HURT.damage)) ev.hurt = true;
+        hurt(FIRE.HURT.damage, body.fireId === 2 ? '灵火' : '火焰');
       }
     } else {
       this.fireT = 0;
     }
 
     // 中毒效果发作：每种的毒自己数自己的秒
-    this.poisons.update(dt, (amount) => { if (this.damage(amount)) ev.hurt = true; });
+    this.poisons.update(dt, (amount) => hurt(amount, '中毒'));
     this.nightT = Math.max(0, this.nightT - dt); // 夜视倒计时
 
     // 食物给的缓慢回血：每份各算各的，攒够一步回一次（红花蜜茶 6 秒回 2 点 = 每 3 秒半颗心；茶每秒跳 1 颗整心）
     this.slows.update(dt, (amount) => {
-      if (this.mode !== 'creative') this.hp = Math.min(HEALTH.MAX_HP, this.hp + amount);
+      if (this.showStats && this.hp > 0) this.changeHp(amount);
     });
     body.swayPhase = body.swayT > 0 ? (body.swayPhase + dt) % SWAY.CYCLE : 0;
 
@@ -128,22 +159,34 @@ export class Health {
       this.drownTimer += dt;
       if (this.drownTimer >= HEALTH.DROWN_INTERVAL) {
         this.drownTimer = 0;
-        if (this.damage(HEALTH.DROWN_DAMAGE)) ev.hurt = true;
+        hurt(HEALTH.DROWN_DAMAGE, '溺水');
       }
     }
 
     // 摔落：超过安全高度才扣血
-    if (fallDistance > HEALTH.FALL_SAFE) {
-      const dmg = Math.round((fallDistance - HEALTH.FALL_SAFE) * HEALTH.FALL_DAMAGE);
-      if (dmg > 0 && this.damage(dmg)) ev.hurt = true;
+    const fall = this.field ? SURVIVAL : HEALTH;
+    if (fallDistance > fall.FALL_SAFE) {
+      const dmg = Math.round((fallDistance - fall.FALL_SAFE) * fall.FALL_DAMAGE);
+      if (dmg > 0) hurt(dmg, '摔落');
     }
 
-    // 自动回血：活着且没满血时，慢慢攒着回
-    if (this.mode !== 'creative' && this.hp > 0 && this.hp < HEALTH.MAX_HP) {
+    this.lowAir = this.field && body.headInWater && body.breathT <= 0 && this.oxygen <= SURVIVAL.LOW_OXYGEN;
+    const injured = this.showStats && this.hp > 0 && this.hp < HEALTH.MAX_HP;
+    // 离开火、泽液、缺氧和中毒后重新计时，不能一边受持续伤害一边靠自动回血抵消。
+    this.recovering = this.field && this.lowHealth && fed && !rule && !fireEvery && !this.lowAir && !this.poisons.remaining;
+    if (!this.recovering) this.recoveryT = SURVIVAL.RECOVERY_DELAY;
+    else if (!ev.hurt) {
+      this.recoveryT -= dt;
+      while (this.recoveryT <= 1e-9 && this.lowHealth) {
+        this.changeHp(HEALTH.REGEN_HP);
+        this.recoveryT += SURVIVAL.RECOVERY_EVERY;
+      }
+    }
+    if (!this.field && injured) {
       this.regenT += dt;
       if (this.regenT >= HEALTH.REGEN_EVERY) {
         this.regenT = 0;
-        this.hp = Math.min(HEALTH.MAX_HP, this.hp + HEALTH.REGEN_HP);
+        this.changeHp(HEALTH.REGEN_HP);
       }
     }
 
@@ -172,7 +215,23 @@ export class Health {
     return this.poisons.clear();
   }
 
-  /** 现在是不是夜视生效中（Game 用来把世界调亮） */
+  private get lowHealth(): boolean {
+    return this.hp > 0 && this.hp <= SURVIVAL.LOW_HP;
+  }
+
+  get survivalHint(): string {
+    if (this.lowAir) return '快上浮换气';
+    if (this.field && this.lowHealth) return '血量低，先撤退';
+    return '';
+  }
+
+  activeEffects():[string,number][]{
+    return [
+      ['重生保护', this.spawnGuardT], ['防连击', this.mobGuardT],
+      ['回血', this.recovering && this.lowHealth ? this.recoveryT : 0],
+      ['中毒',this.poisons.remaining],['夜视',this.nightT],['恢复',this.slows.remaining],['强攻',this.atkT],
+    ];
+  }
   get isNightVision(): boolean {
     return this.nightT > 0;
   }
@@ -204,14 +263,27 @@ export class Health {
   eat(itemId: number): FoodEffect | null {
     const fx = EAT_HP[itemId];
     if (fx === undefined) return null;
-    if (this.mode !== 'creative') {
-      this.hp = Math.min(HEALTH.MAX_HP, Math.max(0, this.hp + fx.hp));
-    }
+    if (this.showStats) this.changeHp(fx.hp);
     return fx;
   }
 
+  /** 香囊只救一次命，不走满血重生，也不重置饥饿。坠出世界会直接判死，血条可能还没归零。 */
+  reviveWithPouch(fellOut: boolean): boolean {
+    if (!this.showStats || (this.hp > 0 && !fellOut)) return false;
+    this.fatalHit = undefined;
+    this.recovering = false;
+    this.regenT = 0;
+    this.recoveryT = SURVIVAL.RECOVERY_DELAY;
+    this.hp = 0;
+    this.changeHp(SEASON_FOOD.POUCH_HEAL);
+    // 沿用基础重生保护，防止围攻或持续伤害在刚救回的同一帧再次扣血。
+    this.invincible = Math.max(this.invincible, HEALTH.RESPAWN_INVINCIBLE);
+    return true;
+  }
+
   /** 重生：满血满氧，毒也解了，送几秒无敌（顺便通知饥饿复位） */
-  respawn(): void {
+  respawn(field = false): void {
+    this.fatalHit = undefined;
     this.hp = HEALTH.MAX_HP;
     this.oxygen = HEALTH.OXYGEN_MAX;
     this.drownTimer = 0;
@@ -220,6 +292,10 @@ export class Health {
     this.poisons.clear();
     this.swampId = 0;
     this.regenT = 0;
+    this.mobGuardT = 0;
+    this.spawnGuardT = field && this.showStats ? SURVIVAL.RESPAWN_GUARD : 0;
+    this.recovering = this.lowAir = false;
+    this.recoveryT = SURVIVAL.RECOVERY_DELAY;
     this.slows.clear(); // 死前吃下的慢慢回血也作废
     this.invincible = HEALTH.RESPAWN_INVINCIBLE;
     this.onRespawn?.();

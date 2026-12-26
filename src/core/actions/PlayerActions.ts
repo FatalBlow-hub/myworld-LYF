@@ -6,7 +6,7 @@ import { BLACK_PICK, ENDLESS_PICK, GOLDEN, HASTE, ISLAND, PLAYER, RUBBER_DROP, S
 import { FireSystem } from '../../entities/objects/Fire';
 import { ItemDrop } from '../../entities/objects/ItemDrop';
 import { DropSink, spawnDrop } from '../../entities/objects/drops';
-import { BlockHit, mine, place, placeSeaweed, plantCarrot, plantSeed, plantTea, pourWater, useDoor } from '../../interact/BlockPicker';
+import { BlockHit, mine, place, placeSeaweed, plantBerry, plantCarrot, plantSeed, plantTea, pourWater, useDoor } from '../../interact/BlockPicker';
 import { scoopBucket } from '../../interact/LiquidBuckets';
 import { Controller } from '../../player/motion/Controller';
 import { Inventory } from '../../player/Inventory';
@@ -23,7 +23,7 @@ import {
   isSolid, LEAVES, MAPLE_LEAF, MELON_SEED, MELON_STAGE1, PETAL_SAKURA, PUMPKIN_SEED, PUMPKIN_STAGE1, RAW_MEAT, SLOW_NET, WILLOW_LEAVES,
   RICE_GRAIN, RUBBER, SAND, SAPLING_IDS, SEAWEED, SNOW, SNOWFLAKE, SOUL_CHEST, SOUL_FIRESTARTER, SPECIES_BY_SAPLING, STAR_DYE_TABLE, STAR_TABLE, STICK, LIQUID_FILL,
   TANK, TRAP_BLOCK_IDS, VENDING_BLACK, VENDING_DRINK, VENDING_SPECIAL, VENDING_STORE, VISIT_LIST_BLOCKS, WATER_BUCKET, WILLOW_TRAP, WOOD,
-  BEAD_IDS, BEAD_FIREWORK, TEA_LEAF,
+  BEAD_IDS, BEAD_FIREWORK, TEA_LEAF, BERRY_BLOCKS, BERRY_SEED_SPROUT, BLIND_BOX,
   dropCountOf, isBed, isChest, isDoor, isFurnace, Slots,
 } from '../../world/blocks/Block';
 import { GOLD_CHEM_DECOMP, GOLD_DYE_TABLE, GOLD_PICKAXE, ICE_MOLECULE } from '../../world/recipes/GoldenItems';
@@ -79,6 +79,9 @@ export interface PlayerActionDeps {
   openShop: (kind: 'special' | 'drink' | 'store' | 'black') => void;
   /** 对着收购箱按 M：打开收购界面 */
   openBuyBox: () => void;
+
+  /** 手里拿的是盲盒就打开一个（流浪商人卖的，2026-12-26）；开没开返回给调用方 */
+  openBlindBox: () => boolean;
   /** 对着红焰大赛箱按 M：打开大赛面板（极限季节挑战 / CS 大赛） */
   openArena: () => void;
   /** 手持柳条陷阱按 L：先选伪装成什么方块，再落地 */
@@ -132,20 +135,22 @@ export class PlayerActions {
   cancelMining(): void {
     this.mineKey = '';
     this.mineProgress = 0;
+    this.d.hud.setProgress(0);
+  }
+
+  advanceTool(dt: number): void {
+    this.pickaxeCooldown = Math.max(0, this.pickaxeCooldown - dt);
   }
 
   /** 按住 P 挖方块：指着一个方块攒进度，攒满才掉；拿着铁桶指到水 = 盛水 */
   updateMining(dt: number, hitX: number | null, hitY: number | null, hitZ: number | null, waterHit: BlockHit | null): void {
     const { controller, hud, world, inventory } = this.d;
-    this.pickaxeCooldown = Math.max(0, this.pickaxeCooldown - dt);
     if (!controller.isDown('mine')) {
       this.cancelMining();
-      hud.setProgress(0);
       return;
     }
     if (this.d.inHall()) {
       this.cancelMining();
-      hud.setProgress(0);
       hud.showMessage('大厅是公共区域，不能挖方块', 1.5);
       return;
     }
@@ -155,18 +160,15 @@ export class PlayerActions {
     if (wantsLiquid && waterHit) {
       if (controller.take('mine')) scoopBucket(world, inventory, this.d.slot(), waterHit, (text) => hud.showMessage(text));
       this.cancelMining();
-      hud.setProgress(0);
       return;
     }
     if (hitX === null) {
       this.cancelMining();
-      hud.setProgress(0);
       return;
     }
     const id = world.getBlock(hitX!, hitY!, hitZ!);
     if (!this.canVisitorMine(id)) {
       this.cancelMining();
-      hud.setProgress(0);
       hud.showMessage('访客权限不允许挖这个方块');
       return;
     }
@@ -220,15 +222,15 @@ export class PlayerActions {
         inventory.add(seasonPick, 1);
         hud.showMessage(`叶子里藏着一片${BLOCKS[seasonPick].cn}！`);
       }
-      // 无尽方块是生成时就长在石头层里的（2026-12-13 用户定；以前是挖石头时随机掉，那条已删）：挖下来掉它自己。
-      // 这两样挖下来时背包塞不下就掉在原地等玩家腾出位置再捡——无尽方块只能是挖出来的，悄悄丢掉太亏；
-      // 电脑（2026-12-13 起一台一份存档）丢了连它上面的存档一起找不回来
+      // 无尽方块、电脑、莓果和退回的种籽：装不下的部分留在原地，电脑保留存档编号。
       if (!wasTrap && drop !== AIR && !creative) {
-        if ((drop === ENDLESS_BLOCK || drop === COMPUTER) && inventory.roomFor(drop) < 1) {
-          spawnDrop(this.sink, drop, dropCountOf(id), hitX! + 0.5, hitY! + 0.5, hitZ! + 0.5, pc);
-          hud.showMessage(drop === COMPUTER ? '背包满了，电脑掉在地上' : '背包满了，无尽方块掉在地上', 3);
-        } else {
-          inventory.add(packed ? CHALLENGE_HOUSE : drop, packed ? 1 : dropCountOf(id), undefined, pc); // 创造模式挖了不进包
+        const count = packed ? 1 : dropCountOf(id);
+        const keep = drop === ENDLESS_BLOCK || drop === COMPUTER || id in BERRY_BLOCKS;
+        const take = keep ? Math.min(count, inventory.roomFor(drop)) : count;
+        if (take > 0) inventory.add(packed ? CHALLENGE_HOUSE : drop, take, undefined, pc);
+        if (take < count) {
+          spawnDrop(this.sink, drop, count - take, hitX! + 0.5, hitY! + 0.5, hitZ! + 0.5, pc);
+          hud.showMessage(`背包满了，${BLOCKS[drop].cn}×${count - take} 掉在地上`, 3);
         }
       }
       // 冬季挖树冠：12.5% 掉一颗红/黄/蓝装饰珠子（设定：挖桦树叶掉，现用普通树叶代替）
@@ -284,14 +286,16 @@ export class PlayerActions {
         }
       }
       this.cancelMining();
-      hud.setProgress(0);
     }
   }
 
-  /** L = 放：普通方块放旁边；稻粒种水面、水草种水底、水桶倒水这些特殊物品走自己的路 */
+  /** L = 放：普通方块放旁边；稻粒种水面、水草种水底、水桶倒水这些特殊物品走自己的路；盲盒按 L 就地打开 */
   placeItem(hit: BlockHit | null, body: PlayerBody): void {
     const { controller, world, inventory, hud } = this.d;
-    if (!controller.take('place') || !hit) return;
+    if (!controller.take('place')) return;
+    // 盲盒不是方块：拿着按 L 就打开，不用对着什么东西，大厅里、朋友岛上也能开——所以排在「大厅不能放方块」前面
+    if (inventory.hotbar[this.d.slot()]?.id === BLIND_BOX) { this.d.openBlindBox(); return; }
+    if (!hit) return;
     if (this.d.inHall()) {
       hud.showMessage('大厅是公共区域，不能放方块', 1.5);
       return;
@@ -362,6 +366,12 @@ export class PlayerActions {
         spend();
         hud.showMessage('茶叶种下了，50 秒长成中苗，再过 190 秒长成茶草', 3);
       } else hud.showMessage('茶叶要种在草地上或泥土上（上面得空着）');
+    } else if (stack.id in BERRY_SEED_SPROUT) {
+      // 草莓籽 / 蓝莓籽（流浪商人卖的，2026-12-26）：种在草地或泥土上，和胡萝卜一个节奏长大（苗 → 中苗 → 成株）
+      if (plantBerry(world, hit, BERRY_SEED_SPROUT[stack.id])) {
+        spend();
+        hud.showMessage(`${BLOCKS[stack.id].cn}种下了，半天长成中苗，再过半天就能收`, 3);
+      } else hud.showMessage(`${BLOCKS[stack.id].cn}要种在草地上或泥土上（上面得空着）`);
     } else if (SPORE_IDS.includes(stack.id)) {
       // 蘑菇孢子（分五种）：种在草地或泥土上，10 秒后长出这一种蘑菇（玩家种的冬天也不消失）
       const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;

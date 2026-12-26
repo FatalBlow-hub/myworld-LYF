@@ -1,3 +1,6 @@
+import { SkateTrail } from './fx/SkateTrail';
+import { ValleyAir, starlight } from './fx/ValleyAir';
+import { isSaver } from './Quality';
 /** 渲染器 — 封装 Three.js 的场景、相机、灯光，外面只管调 render() */
 
 import * as THREE from 'three';
@@ -10,6 +13,9 @@ import { QualityMonitor } from './Quality';
 
 export class Renderer {
   readonly scene = new THREE.Scene();
+  readonly air=new ValleyAir(this.scene);
+  readonly skates=new SkateTrail(this.scene);
+  private saver=isSaver();
   readonly camera: THREE.PerspectiveCamera;
   /** 全渲染层共享动画时钟（秒，按 3600 取模防 float32 精度抖动） */
   readonly clock = { value: 0 };
@@ -27,6 +33,7 @@ export class Renderer {
   /** 反面渲染的天空渐变球：每帧跟随相机，按昼夜三段颜色平滑插值 */
   private skyMesh: THREE.Mesh;
   private skyUniforms = {
+    uClock:this.clock,uDay:{value:1},
     uZenithColor: { value: new THREE.Color(SKY.DAY.zenith) },
     uHorizonColor: { value: new THREE.Color(SKY.DAY.horizon) },
     uSunDir: { value: new THREE.Vector3(50, 100, 30).normalize() },
@@ -66,6 +73,8 @@ void main() {
       fragmentShader: `uniform vec3 uZenithColor;
 uniform vec3 uHorizonColor;
 uniform vec3 uSunDir;
+uniform float uClock;
+uniform float uDay;
 varying vec3 vDir;
 void main() {
   vec3 dir = normalize(vDir);
@@ -74,6 +83,7 @@ void main() {
   float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
   float sunGlow = pow(sunDot, ${SKY.SUN_POWER.toFixed(1)}) * ${SKY.SUN_GLOW.toFixed(2)} * clamp(uSunDir.y + 0.3, 0.0, 1.0);
   col += uHorizonColor * sunGlow;
+  ${starlight}
   gl_FragColor = vec4(col, 1.0);
 }`,
     });
@@ -158,6 +168,7 @@ void main() {
 
   /** 昼夜亮度：1 = 大白天，0 = 深夜。灯变暗、天空与地平线雾按三段颜色平滑插值，夜间自动关闭阴影省 GPU */
   setDaylight(k: number): void {
+    this.skyUniforms.uDay.value=k;
     this.lastDaylight = k;
     this.applyLightIntensity();
     const duskW = Math.sin(Math.max(0, Math.min(1, k)) * Math.PI);
@@ -254,7 +265,8 @@ void main() {
   render(): void {
     const now = performance.now();
     this.clock.value = (now * 0.001) % QUALITY_ADAPT.CLOCK_MOD_SECONDS;
-    if (this.quality.recordFrame(now)) {
+    if (this.quality.recordFrame(now)||this.saver!==isSaver()) {
+      this.saver=isSaver();
       this.applyQualityPreset();
     }
     if (this.composer) {

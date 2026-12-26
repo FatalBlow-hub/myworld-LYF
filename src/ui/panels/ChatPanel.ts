@@ -20,9 +20,9 @@ export class ChatPanel {
   constructor(private d: ChatPanelDeps) {
     // 整个面板贴左下角：常驻只露最近几条消息，打开时才露出输入框
     this.el = document.createElement('div');
+    this.el.className = 'chat-panel';
     Object.assign(this.el.style, {
-      position: 'fixed', left: '10px', bottom: '10px', zIndex: '30',
-      display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '60vw',
+      display: 'flex', flexDirection: 'column', gap: '4px',
       pointerEvents: 'none', // 平时不挡操作；输入框那行单独开回 pointerEvents
       fontFamily: 'inherit',
     });
@@ -40,7 +40,7 @@ export class ChatPanel {
     this.input.maxLength = MAX_LEN;
     this.input.placeholder = '说点什么…';
     Object.assign(this.input.style, {
-      flex: '1', minWidth: '160px', fontSize: '14px', padding: '6px 8px',
+      flex: '1', minWidth: '100px', fontSize: '16px', padding: '6px 8px',
       borderRadius: '6px', border: '2px solid rgba(0,0,0,0.35)', fontFamily: 'inherit',
     });
     this.input.addEventListener('keydown', (e) => {
@@ -57,6 +57,10 @@ export class ChatPanel {
     sendBtn.addEventListener('click', () => this.send());
     this.inputRowEl.appendChild(this.input);
     this.inputRowEl.appendChild(sendBtn);
+    const x = document.createElement('button');
+    x.textContent = '取消';
+    x.onclick = () => this.close();
+    this.inputRowEl.appendChild(x);
     this.el.appendChild(this.inputRowEl);
     document.body.appendChild(this.el);
   }
@@ -79,7 +83,7 @@ export class ChatPanel {
   push(name: string, text: string): void {
     const line = document.createElement('div');
     line.textContent = `${name}: ${text}`;
-    line.style.background = 'rgba(0,0,0,0.45)';
+    line.style.background = '#172336dc';
     line.style.padding = '2px 8px';
     line.style.borderRadius = '4px';
     this.logEl.appendChild(line);

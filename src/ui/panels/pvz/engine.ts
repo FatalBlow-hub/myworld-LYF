@@ -13,7 +13,7 @@ import {
   FIRST_WAVE, WAVE_GAP, FINAL_GAP, CARD_BEFORE_WAVE, FREEZE_T,
   MECH_ARRIVE, VENOM_PLANTS, LONDON_WATER, TRAIN_EVERY, LONDON_REMAP,
   SHINE_FREEZE, XIAN_REMAP, BALL_FROST_DMG,
-  UFO_DMG_CAP, WILD_TILE_PLANTS, ALIEN_HP_BONUS, VEHICLES, SUNEARD_AURA, BANANA_FLASH_T,
+  UFO_DMG_CAP, WILD_TILE_PLANTS, ALIEN_HP_BONUS, VEHICLES, SUNEARD_AURA, BANANA_FLASH_T, plantCn,
   unlockedCards, alienCards, wildCards, londonCards, xianCards, jadeCards,
 } from './data';
 import { JADE_START, JADE_START_SUN, JADE_BOSS_START, JADE_BOSS_START_SUN, JADE_TILES, JADE_REMAP, JADE_CARDS, JADE_CARDS_BOSS, JADE_KINDS } from './jade-data';
@@ -21,15 +21,16 @@ import { SPACE_BASE, SPACE_HOLE_T, SPACE_HOLE_EVERY } from './space-data';
 import { applyCard, useBeanOn } from './cards';
 import { tickPlants } from './plants';
 import { tickZombies, tickZShots } from './zombies';
-import { tickProjs, tickBalls } from './combat';
+import { tickProjs, tickBalls, tickRollers } from './combat';
 import { maybeSpawnBoss, isBossKind } from './boss';
 import { tickTrains } from './london';
 import { tickJade } from './jade';
 
 export interface Plant { kind: PlantKind; row: number; col: number; hp: number; t: number; blackhole?: number; holeT?: number; pokes?: number; armed?: boolean; chew?: number; pumpkin?: number; moss?: number; soul?: number; laddered?: boolean; ironLadder?: boolean; done?: boolean; drops?: number; boostT?: number; turbo?: number; prod?: number; spray?: number; age?: number; stage?: number; swing?: number; rest?: number; goldArmor?: boolean; freezeT?: number; jbox?: boolean; space?: boolean } // space = 太空版植物（外星来客的卡种出来的）：种类照原版结算，多一层太空效果
 export interface Zombie { kind: ZKind; row: number; x: number; hp: number; slowT: number; poisonT: number; freezeT: number; eatT: number; state: string; charm?: boolean; usedLadder?: boolean; soulSlowT?: number; summonT?: number; ballT?: number; rowT?: number; shootT?: number; zapT?: number; gold?: boolean; dead?: boolean; bean?: boolean; pullX?: number; pullRow?: number; dmgAcc?: number; dmgT?: number; walked?: number; flashT?: number; emerald?: boolean; castT?: number }
-export interface Proj { kind: 'pea' | 'ice' | 'venom' | 'knife' | 'arrow' | 'bomb' | 'moss' | 'minibomb' | 'fire' | 'pear' | 'aqua' | 'epea' | 'roller' | 'jade'; row: number; x: number; vx: number; tx: number; dmg: number; hits?: Set<Zombie>; space?: boolean; wait?: number; pierce?: boolean; ice?: boolean; ballHits?: Set<CorruptBall> } // ballHits：穿透弹已经打过的腐败球（同一个球只挨一下）
+export interface Proj { kind: 'pea' | 'ice' | 'venom' | 'knife' | 'arrow' | 'bomb' | 'moss' | 'minibomb' | 'fire' | 'pear' | 'aqua' | 'epea' | 'jade'; row: number; x: number; vx: number; tx: number; dmg: number; launchCol?: number; persimmon?: boolean; hits?: Set<Zombie>; space?: boolean; wait?: number; pierce?: boolean; ice?: boolean; ballHits?: Set<CorruptBall> } // ballHits：穿透弹已经打过的腐败球（同一个球只挨一下）
 export interface SunToken { x: number; y: number; ty: number; live: number; value: number } // x/y 是格子单位的自由坐标（不一定在格心）
+export interface CactusBall { row: number; col: number; x: number; contacts: Map<Zombie, number> }
 export interface CorruptBall { row: number; x: number; hp: number }
 export interface Train { y: number; dir: 1 | -1 } // 伦敦火车：沿第5列纵向穿行
 export interface ZShot { row: number; x: number; vx: number; dmg: number } // 僵尸的子弹（手枪僵尸/老爷车）：从右往左飞，dmg<0 = 报废
@@ -51,6 +52,7 @@ export class PvzSim {
   zombies: Zombie[] = [];
   projs: Proj[] = [];
   suns: SunToken[] = [];
+  rollers: CactusBall[] = []; // 只跟随本局，种下即滚，不占格子
   balls: CorruptBall[] = [];   // 机甲喷的腐败球
   pendingCards: CardKind[] = []; // 抽到手还没用的助力卡
   venomTiles = new Set<string>(); // 毒液地块 "r,c"：毒死的僵尸留下 / 19关起第5列自带
@@ -148,6 +150,11 @@ export class PvzSim {
       space = kind !== to;
       this.pushLog(`变身西瓜变成了${PLANTS[to].cn}！`);
     }
+    if (kind === 'cactus') {
+      // 也处理变身西瓜抽到刺滚球的情况，费用和冷却仍归实际打出的卡。
+      this.rollers.push({ row, col, x: col, contacts: new Map() });
+      return null;
+    }
     if (kind === 'pumpkin' && cur) { cur.pumpkin = PLANTS.pumpkin.hp; return null; }
     if (kind === 'mossbox' && cur) { cur.moss = PLANTS.mossbox.hp; return null; }
     if (kind === 'soulbox' && cur) { cur.soul = PLANTS.soulbox.hp; return null; }
@@ -181,6 +188,17 @@ export class PvzSim {
       return null;
     }
     this.plants.push({ kind, space, row, col, hp: PLANTS[kind].hp, t: 0, chew: 0 });
+    return null;
+  }
+
+  /** 铲子（2026-12-20 用户定：「添加铲子可以铲掉植物，而且不给阳光」）：把这一格的植物铲掉。**不退阳光 / 翡翠之石**，
+   *  卡片的冷却也不还。套着壳的（南瓜壳 / 苔藓盒 / 灵魂盒 / 翡翠方框）连壳一起铲掉——壳不是独立的植物，是记在那株植物身上的
+   *  一层（见 plant）。返回失败原因（null = 铲掉了） */
+  dig(row: number, col: number): string | null {
+    const p = this.plantAt(row, col);
+    if (!p) return '这格没有植物';
+    this.plants.splice(this.plants.indexOf(p), 1);
+    this.pushLog(`铲掉了${plantCn(p.kind, p.space)}，不退阳光`);
     return null;
   }
 
@@ -314,7 +332,10 @@ export class PvzSim {
     maybeSpawnBoss(this);
     tickPlants(this, dt);
     tickJade(this, dt); // 翡翠之城：药水瓶落地/旋风/矿车铺轨道/药水法师施法（别的世界直接返回）
+    // 僵尸和球都在移动，记下帧初位置，按相对位移算真正碰在一起的时间。
+    const starts = this.rollers.length ? this.zombies.map((z) => z.x) : null;
     tickZombies(this, dt);
+    if (starts) tickRollers(this, dt, starts);
     tickZShots(this, dt);
     tickProjs(this, dt);
     tickBalls(this, dt);

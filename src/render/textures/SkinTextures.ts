@@ -1,4 +1,4 @@
-/** 人物皮肤（SkinTextures） — Canvas 手绘 64×64 的 MC 标准皮肤：史蒂夫 / 艾力克斯 / 海晶 / 末影 / 血月史蒂夫 / 白衣使者 / 科技 / 蓝色水晶盔甲 / 嘉宾犬人 / 彩色史蒂夫 / 万圣节鬼版 / 万圣节南瓜头版十二套
+/** 人物皮肤 — 13 套方块人物共用逻辑布局，双倍像素绘制细节。
  *
  *  贴图布局就是官方 64×64 皮肤布局（头 8×8×8、身体 8×12×4、手臂腿 4×12×4），
  *  每一块区域画哪个面写在 SKIN_LAYOUT 里，实体模型按同一份布局取 UV，两边不会画歪。
@@ -6,10 +6,12 @@
  */
 
 import * as THREE from 'three';
+import { embroider, face, animalIcon } from './SkinStitch';
 import type { CharacterKind } from '../../entities/creatures/Character';
 
-/** 皮肤贴图边长（MC 标准 64×64；贴图上的 1 像素 = 模型上的 1 像素） */
+/** 皮肤贴图边长（MC 标准 64×64；每个逻辑单位在贴图上占 2×2 像素） */
 export const SKIN_SIZE = 64;
+const DENSITY = 2;
 
 /** 方块的六个面 */
 export type Face = 'top' | 'bottom' | 'right' | 'front' | 'left' | 'back';
@@ -67,7 +69,7 @@ function rainbowFill(p: SkinPainter, r: Rect): void {
   }
 }
 
-interface Palette {
+export interface Palette {
   hair: string; hairDark: string; hairLight: string;
   skin: string; skinDark: string;
   shirt: string; shirtDark: string; shirtLight: string;
@@ -87,10 +89,6 @@ interface Palette {
   longHair: boolean;
   /** 彩虹渐变：上衣按 4 行一段从 shirtDark → shirt → shirtLight → 青绿换色（彩色史蒂夫） */
   rainbow?: boolean;
-  /** 鬼脸：脸下半部整块黑，只有一对发亮的眼睛（万圣节鬼版） */
-  ghostFace?: boolean;
-  /** 南瓜脸：黑洞眼睛 + 锯齿大嘴（万圣节南瓜头版） */
-  pumpkinFace?: boolean;
   /** 头顶两只方耳朵（嘉宾犬人） */
   ears?: boolean;
 }
@@ -153,7 +151,7 @@ const PALETTES: Record<CharacterKind, Palette> = {
     shirt: '#e8eef1', shirtDark: '#a8b8c0', shirtLight: '#ffffff',
     pants: '#dfe7ea', pantsDark: '#9fb0b8', pantsLight: '#f5fbfd',
     shoe: '#c2ccd0', shoeDark: '#8a969c',
-    pupil: '#bfe8ea', brow: '#b8c2c8', mouth: '#9fb0b8',
+    pupil: '#2b8d9f', brow: '#739397', mouth: '#9fb0b8',
     sleeveRows: 10, shoeRows: 2, longHair: false,
   },
   // 科技史蒂夫：深灰黑身体，蓝紫发光的电路纹路
@@ -166,14 +164,14 @@ const PALETTES: Record<CharacterKind, Palette> = {
     pupil: '#6ff0ff', brow: '#14141c', mouth: '#7a4fe8',
     sleeveRows: 4, shoeRows: 2, longHair: false,
   },
-  // 蓝色水晶盔甲史蒂夫：亮青色，像水晶盔甲
+  // 钴蓝底色和冰白切面，与偏绿的海晶款区分
   crystal: {
-    hair: '#1a8a96', hairDark: '#0d4a52', hairLight: '#40c4d0',
-    skin: '#2abcc8', skinDark: '#177a84',
-    shirt: '#24b0bc', shirtDark: '#12646c', shirtLight: '#7ff0f8',
-    pants: '#1e96a4', pantsDark: '#0e505a', pantsLight: '#5adce8',
-    shoe: '#166070', shoeDark: '#0c3a44',
-    pupil: '#dffcff', brow: '#0d4a52', mouth: '#0e505a',
+    hair: '#3061b1', hairDark: '#143574', hairLight: '#66c9ff',
+    skin: '#3b9deb', skinDark: '#185cad',
+    shirt: '#2479db', shirtDark: '#183979', shirtLight: '#93eeff',
+    pants: '#327ad4', pantsDark: '#14336e', pantsLight: '#61c2fa',
+    shoe: '#255091', shoeDark: '#10214d',
+    pupil: '#dffcff', brow: '#0d4a80', mouth: '#153565',
     sleeveRows: 4, shoeRows: 2, longHair: false,
   },
   // 嘉宾犬人：深灰身体、橙色点缀（脸下半和袖口是橙色，像狗鼻子和爪子）
@@ -186,14 +184,24 @@ const PALETTES: Record<CharacterKind, Palette> = {
     pupil: '#f5f5f5', brow: '#2e2e2e', mouth: '#f08a1a',
     sleeveRows: 4, shoeRows: 2, longHair: false, ears: true,
   },
-  // 彩色史蒂夫：身体按彩虹排色（红→橙→黄→青绿→蓝紫），鞋子紫、眼睛白
+  // 星邮小狐：莓粉色毛皮、薄荷披肩和深蓝邮差服
+  starfox: {
+    hair: '#ed7391', hairDark: '#be4968', hairLight: '#ffa698',
+    skin: '#f78b99', skinDark: '#c75d77',
+    shirt: '#388e86', shirtDark: '#174955', shirtLight: '#9af3c4',
+    pants: '#344263', pantsDark: '#22253f', pantsLight: '#526587',
+    shoe: '#873f3a', shoeDark: '#492637',
+    pupil: '#412246', brow: '#993a5d', mouth: '#653145',
+    sleeveRows: 8, shoeRows: 4, longHair: false,
+  },
+  // 彩色史蒂夫：身体按彩虹排色（红→橙→黄→青绿→蓝紫），鞋子和瞳色偏紫
   rainbow: {
     hair: '#e83a2e', hairDark: '#a01810', hairLight: '#ff6a5a',
     skin: '#f0a848', skinDark: '#c87028',
     shirt: '#f5d030', shirtDark: '#30c090', shirtLight: '#f5f048',
     pants: '#2a7ae0', pantsDark: '#184a8a', pantsLight: '#7a3ae0',
     shoe: '#6a28c8', shoeDark: '#3a1080',
-    pupil: '#f5f5f5', brow: '#a01810', mouth: '#30c090',
+    pupil: '#54319e', brow: '#a01810', mouth: '#963446',
     sleeveRows: 4, shoeRows: 2, longHair: false, rainbow: true,
   },
   // 史蒂夫鬼版·万圣节：全身白色布袍，脸是一块黑布只剩红光眼
@@ -204,7 +212,7 @@ const PALETTES: Record<CharacterKind, Palette> = {
     pants: '#dfe6e9', pantsDark: '#8f9aa0', pantsLight: '#f5f9fb',
     shoe: '#1a1a1e', shoeDark: '#0d0d10',
     pupil: '#ff3b30', brow: '#c0c8cc', mouth: '#8f9aa0',
-    sleeveRows: 6, shoeRows: 2, longHair: false, ghostFace: true,
+    sleeveRows: 6, shoeRows: 2, longHair: false,
   },
   // 史蒂夫南瓜头版·万圣节：南瓜头 + 深蓝上衣 + 紫裤子，手臂也是南瓜色
   pumpkin: {
@@ -214,7 +222,7 @@ const PALETTES: Record<CharacterKind, Palette> = {
     pants: '#6a3ae0', pantsDark: '#3d1f8a', pantsLight: '#8a5af0',
     shoe: '#4a4a44', shoeDark: '#2c2c28',
     pupil: '#1a0a00', brow: '#b35e08', mouth: '#1a0a00',
-    sleeveRows: 4, shoeRows: 2, longHair: false, pumpkinFace: true,
+    sleeveRows: 4, shoeRows: 2, longHair: false,
   },
 };
 
@@ -253,12 +261,6 @@ class SkinPainter {
     this.ctx.fillRect(r[0], r[1], r[2], r[3]);
   }
 
-  /** 在区域里点一个像素 */
-  dot(x: number, y: number, color: string): void {
-    this.ctx.fillStyle = color;
-    this.ctx.fillRect(x, y, 1, 1);
-  }
-
   /** 在区域里横向铺一条像素带（相对区域左上角） */
   band(r: Rect, fromRow: number, rows: number, color: string): void {
     this.ctx.fillStyle = color;
@@ -268,45 +270,8 @@ class SkinPainter {
 
 /** 头发：整块铺满，侧面/背面往下多盖几行 */
 function paintHair(p: SkinPainter, r: Rect, c: Palette, coverRows: number): void {
-  p.fill(r, c.hair, [c.hairLight], [c.hairDark], 0.35);
+  p.fill(r, c.hair, [c.hairLight], [c.hairDark], 0.21);
   if (coverRows > 0) p.band(r, 0, coverRows, c.hair);
-}
-
-/** 画一张 8×8 的脸：3 行刘海 + 眉毛 + 眼睛 + 嘴（行列都从 0 起）
- *  参考图里的五官就是这么排的：刘海压到眉毛上沿，眼睛占 1 行（外白内瞳），嘴在眼睛下面两行的正中间。
- *  不要在这里加「鼻子阴影」——那会和嘴连成一块，看着像长了胡子。 */
-function paintFace(p: SkinPainter, r: Rect, c: Palette, fringe: number): void {
-  const [x, y] = r;
-  p.plain(r, c.skin);                               // 脸不撒噪点：固定种子会让每个皮肤同位置长"痣"
-  if (c.rainbow) rainbowFill(p, [x, y, 8, fringe]);   // 彩虹皮：刘海也渐变
-  else p.band(r, 0, fringe, c.hair);                  // 刘海
-  p.dot(x + 0, y + fringe, c.hair);                   // 两鬓的头发压到眉毛那一行
-  p.dot(x + 7, y + fringe, c.hair);
-
-  // 鬼脸：刘海下面整块黑布，只有一对发光红眼（万圣节鬼版）
-  if (c.ghostFace) {
-    p.plain([x, y + 2, 8, 6], '#0d0d10');
-    for (const dx of [1, 2, 5, 6]) p.dot(x + dx, y + 4, c.pupil);
-    return;
-  }
-  // 南瓜脸：黑洞眼睛 + 锯齿大嘴（万圣节南瓜头版）
-  if (c.pumpkinFace) {
-    for (const dx of [1, 2, 5, 6]) p.dot(x + dx, y + 2, c.pupil);
-    for (const dx of [2, 5]) p.dot(x + dx, y + 3, c.pupil);   // 三角眼下角
-    for (const dx of [1, 2, 3, 4, 5, 6]) p.dot(x + dx, y + 5, c.mouth);
-    for (const dx of [2, 4, 6]) p.dot(x + dx, y + 6, c.mouth); // 锯齿下沿
-    return;
-  }
-
-  const browY = y + fringe;
-  const eyeY = browY + 1;
-  for (const dx of [1, 2, 5, 6]) p.dot(x + dx, browY, c.brow);   // 眉毛：眼睛正上方各两像素
-  p.dot(x + 1, eyeY, '#ffffff');                      // 眼睛：外白内瞳（和参考图一致）
-  p.dot(x + 2, eyeY, c.pupil);
-  p.dot(x + 5, eyeY, c.pupil);
-  p.dot(x + 6, eyeY, '#ffffff');
-  p.dot(x + 3, eyeY + 2, c.mouth);                    // 嘴：眼睛下面两行、正中两像素
-  p.dot(x + 4, eyeY + 2, c.mouth);
 }
 
 /** 画一条手臂：最上面 sleeveRows 行是袖子，其余是皮肤，手心是皮肤 */
@@ -314,9 +279,9 @@ function paintArm(p: SkinPainter, r: FaceRects, c: Palette): void {
   const side = (rect: Rect) => {
     // 彩虹皮肤：整条手臂从上到下彩虹渐变（皮肤区域也是彩虹，不铺肉色）
     if (c.rainbow) { rainbowFill(p, rect); return; }
-    p.fill(rect, c.skin, [], [c.skinDark], 0.2);
+    p.fill(rect, c.skin, [], [c.skinDark], 0.09);
     if (c.sleeveRows > 0) {
-      p.fill([rect[0], rect[1], rect[2], c.sleeveRows], c.shirt, [c.shirtLight], [c.shirtDark], 0.3);
+      p.fill([rect[0], rect[1], rect[2], c.sleeveRows], c.shirt, [c.shirtLight], [c.shirtDark], 0.12);
       p.band(rect, c.sleeveRows - 1, 1, c.shirtDark); // 袖口压一道深色
     }
   };
@@ -325,8 +290,8 @@ function paintArm(p: SkinPainter, r: FaceRects, c: Palette): void {
     p.plain(r.top, RAINBOW_ROWS[0]);
     p.plain(r.bottom, RAINBOW_ROWS[RAINBOW_ROWS.length - 1]);
   } else {
-    p.fill(r.top, c.shirt, [c.shirtLight], [c.shirtDark], 0.3);
-    p.fill(r.bottom, c.skin, [], [c.skinDark], 0.2);
+    p.fill(r.top, c.shirt, [c.shirtLight], [c.shirtDark], 0.12);
+    p.fill(r.bottom, c.skin, [], [c.skinDark], 0.09);
   }
 }
 
@@ -337,22 +302,22 @@ function paintLeg(p: SkinPainter, r: FaceRects, c: Palette): void {
     if (c.rainbow) {
       const legH = rect[3] - c.shoeRows;
       rainbowFill(p, [rect[0], rect[1], rect[2], legH]);
-      if (c.shoeRows > 0) p.fill([rect[0], rect[1] + legH, rect[2], c.shoeRows], c.shoe, [], [c.shoeDark], 0.3);
+      if (c.shoeRows > 0) p.fill([rect[0], rect[1] + legH, rect[2], c.shoeRows], c.shoe, [], [c.shoeDark], 0.12);
       return;
     }
-    p.fill(rect, c.pants, [c.pantsLight], [c.pantsDark], 0.3);
+    p.fill(rect, c.pants, [c.pantsLight], [c.pantsDark], 0.12);
     if (c.shoeRows > 0) {
-      p.fill([rect[0], rect[1] + rect[3] - c.shoeRows, rect[2], c.shoeRows], c.shoe, [], [c.shoeDark], 0.3);
+      p.fill([rect[0], rect[1] + rect[3] - c.shoeRows, rect[2], c.shoeRows], c.shoe, [], [c.shoeDark], 0.12);
     }
   };
   side(r.front); side(r.back); side(r.left); side(r.right);
   if (c.rainbow) {
     p.plain(r.top, RAINBOW_ROWS[0]);
-    p.fill(r.bottom, c.shoe, [], [c.shoeDark], 0.3);
+    p.fill(r.bottom, c.shoe, [], [c.shoeDark], 0.12);
     return;
   }
-  p.fill(r.top, c.pants, [c.pantsLight], [c.pantsDark], 0.3);
-  p.fill(r.bottom, c.shoe, [], [c.shoeDark], 0.3);
+  p.fill(r.top, c.pants, [c.pantsLight], [c.pantsDark], 0.12);
+  p.fill(r.bottom, c.shoe, [], [c.shoeDark], 0.12);
 }
 
 /** 画身体：脖子一圈露皮肤，其余是上衣；艾力克斯的长发再盖住后背上方几行 */
@@ -364,12 +329,12 @@ function paintTorso(p: SkinPainter, r: FaceRects, c: Palette): void {
       p.band(rect, 0, 1, c.skin);
       return;
     }
-    p.fill(rect, c.shirt, [c.shirtLight], [c.shirtDark], 0.28);
+    p.fill(rect, c.shirt, [c.shirtLight], [c.shirtDark], 0.1);
     p.band(rect, 0, 1, c.skin);                       // 领口露脖子
     p.band(rect, 1, 1, c.shirtDark);                  // 领口压一道深色
   };
   side(r.front); side(r.back); side(r.left); side(r.right);
-  p.fill(r.top, c.skin, [], [c.skinDark], 0.2);       // 顶面就是脖子
+  p.fill(r.top, c.skin, [], [c.skinDark], 0.09);       // 顶面就是脖子
   p.fill(r.bottom, c.rainbow ? RAINBOW_ROWS[RAINBOW_ROWS.length - 1] : c.shirtDark, [], [], 0);
   // 上衣下摆一圈深色（艾力克斯的绿上衣有这个深绿边；彩虹皮渐变到底，不压边）
   if (!c.rainbow) {
@@ -377,26 +342,26 @@ function paintTorso(p: SkinPainter, r: FaceRects, c: Palette): void {
     hem(r.front); hem(r.back); hem(r.left); hem(r.right);
   }
   if (c.longHair) {
-    p.fill([r.back[0], r.back[1], r.back[2], 4], c.hair, [c.hairLight], [c.hairDark], 0.3);
+    p.fill([r.back[0], r.back[1], r.back[2], 4], c.hair, [c.hairLight], [c.hairDark], 0.12);
     p.band(r.back, 4, 1, c.hairDark);
-    p.fill([r.left[0], r.left[1], r.left[2], 1], c.hair, [], [c.hairDark], 0.3);
-    p.fill([r.right[0], r.right[1], r.right[2], 1], c.hair, [], [c.hairDark], 0.3);
+    p.fill([r.left[0], r.left[1], r.left[2], 1], c.hair, [], [c.hairDark], 0.12);
+    p.fill([r.right[0], r.right[1], r.right[2], 1], c.hair, [], [c.hairDark], 0.12);
   }
 }
 
-/** 把一整套皮肤画进 64×64 画布 */
+/** 把一整套皮肤画进 128×128 画布 */
 function paintSkin(kind: CharacterKind): HTMLCanvasElement {
   const c = PALETTES[kind];
   const canvas = document.createElement('canvas');
-  canvas.width = SKIN_SIZE;
-  canvas.height = SKIN_SIZE;
+  canvas.width = canvas.height = SKIN_SIZE * DENSITY;
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
+  ctx.scale(DENSITY, DENSITY);
   const p = new SkinPainter(ctx);
 
   // —— 头 ——
   if (c.rainbow) rainbowFill(p, HEAD_RECTS.top);           // 彩虹皮：头发整头渐变
-  else p.fill(HEAD_RECTS.top, c.hair, [c.hairLight], [c.hairDark], 0.35);
+  else p.fill(HEAD_RECTS.top, c.hair, [c.hairLight], [c.hairDark], 0.21);
   if (c.ears) {
     // 犬人：头顶两只方耳朵
     p.plain([HEAD_RECTS.top[0], HEAD_RECTS.top[1], 2, 2], c.hairDark);
@@ -410,7 +375,6 @@ function paintSkin(kind: CharacterKind): HTMLCanvasElement {
     if (c.rainbow) rainbowFill(p, [side[0], side[1], side[2], 6]);   // 彩虹鬓角
     else paintHair(p, [side[0], side[1], side[2], 6], c, 0);   // 两鬓头发压到脸颊上方（参考图里侧面基本是头发）
   }
-  paintFace(p, HEAD_RECTS.front, c, 3);                    // 刘海占最上面 3 行
 
   // —— 身体 / 手臂 / 腿 ——
   paintTorso(p, TORSO_RECTS, c);
@@ -418,6 +382,9 @@ function paintSkin(kind: CharacterKind): HTMLCanvasElement {
   paintArm(p, ARM_LEFT_RECTS, c);
   paintLeg(p, LEG_RIGHT_RECTS, c);
   paintLeg(p, LEG_LEFT_RECTS, c);
+  ctx.resetTransform();
+  face(ctx, kind, c, HEAD_RECTS.front);
+  embroider(ctx, kind, c, HEAD_RECTS, TORSO_RECTS, [ARM_RIGHT_RECTS, ARM_LEFT_RECTS], [LEG_RIGHT_RECTS, LEG_LEFT_RECTS]);
   return canvas;
 }
 
@@ -437,18 +404,21 @@ export function characterSkin(kind: CharacterKind): THREE.CanvasTexture {
   return tex;
 }
 
-/** 售卖机货架用的小头像：把皮肤正面的脑袋（8×8）放大 4 倍，转成 data URL 给 <img> 用 */
+/** 售卖机货架用的小头像：把头部正面和耳朵合成到高清小图，转成 data URL 给 <img> 用 */
 const iconCache = new Map<CharacterKind, string>();
 export function skinHeadIcon(kind: CharacterKind): string {
   let url = iconCache.get(kind);
   if (!url) {
     const src = characterSkin(kind).image as HTMLCanvasElement;
     const out = document.createElement('canvas');
-    out.width = out.height = 8 * 4;
+    out.width = out.height = 64;
     const ctx = out.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
     const [x, y, w, h] = HEAD_RECTS.front;
-    ctx.drawImage(src, x, y, w, h, 0, 0, out.width, out.height);
+    const pet = kind === 'dog' || kind === 'starfox';
+    if (pet) animalIcon(ctx, kind);
+    const size = pet ? 48 : out.width;
+    ctx.drawImage(src, x * DENSITY, y * DENSITY, w * DENSITY, h * DENSITY, (out.width - size) / 2, out.height - size, size, size);
     url = out.toDataURL();
     iconCache.set(kind, url);
   }

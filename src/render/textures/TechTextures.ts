@@ -1,14 +1,12 @@
 /** 科技贴图 — 芯片/电脑（顶面键盘 + 侧面显示器）/无尽方块/无尽之剑（2026-11-01 设定批次） */
 
 import { Painter, TILE } from './TextureUtils';
+import RAINBOW from '../art/endlessColors.json';
 
 export const TECH_TILE_NAMES = [
   'chip', 'computer_top', 'computer_side', 'endless_block', 'sword_endless', 'pickaxe_endless',
   'ice_cream_machine_top', 'ice_cream_machine_side', 'ice_cream',
 ];
-
-/** 彩虹剑刃的渐变带（刀尖 → 刀根）：红橙黄绿青蓝紫依次排 */
-const RAINBOW = ['#e84545', '#f08a2e', '#f0d43a', '#5ec84a', '#3ac8c8', '#4a7ae8', '#8a4ae8'];
 
 export const TECH_PAINTERS: Record<string, Painter> = {
   // 芯片：绿板子 + 四边金脚针 + 中间一块黑核心
@@ -97,7 +95,7 @@ export const TECH_PAINTERS: Record<string, Painter> = {
     // 剑柄：深色
     px(4, 13, '#241a30'); px(3, 13, '#241a30'); px(3, 14, '#241a30'); px(2, 14, '#241a30'); px(2, 15, '#241a30');
     // 柄尾彩虹小宝石
-    px(1, 15, '#e84545'); px(1, 14, '#5ec84a'); px(0, 15, '#4a7ae8');
+    px(1, 15, RAINBOW[0]); px(1, 14, RAINBOW[3]); px(0, 15, RAINBOW[5]);
   },
   // 无尽之镐：彩虹渐变镐头（斜跨上方）+ 深色木柄，和金稿一个斜姿势的区分款
   pickaxe_endless: (c, x, y) => {
@@ -109,7 +107,7 @@ export const TECH_PAINTERS: Record<string, Painter> = {
       px(2 + t, 6 - Math.floor(t / 3), col);
       px(2 + t, 5 - Math.floor(t / 3), t >= 2 ? '#f0f4ff' : col);
     }
-    px(2, 7, '#e84545'); px(1, 8, '#f08a2e'); px(14, 4, '#8a4ae8'); px(15, 5, '#4a7ae8');
+    px(2, 7, RAINBOW[0]); px(1, 8, RAINBOW[1]); px(14, 4, RAINBOW[6]); px(15, 5, RAINBOW[5]);
     // 木柄：从镐头中点 (8,5) 斜下到 (5,14)
     for (let t = 0; t <= 9; t++) {
       px(8 - Math.floor(t / 2), 5 + t, '#3a2a18');

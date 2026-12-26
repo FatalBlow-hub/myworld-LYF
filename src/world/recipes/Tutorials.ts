@@ -16,9 +16,11 @@ import {
   FISH_COD, MUSHROOM_SPORE, PUMPKIN_SEED, APPLE_SAP1,
   CHIP, ICE, ICE_CREAM, ICE_CREAM_MACHINE, IRON_INGOT, RICE_GRAIN, SNOW,
   ARMOR_HP, ENDLESS_ARMOR, GOLD_ARMOR, IRON_ARMOR, SAND_BALL, SNOW_BALL,
+  STRAWBERRY, STRAWBERRY_SEED, STRAWBERRY_SPROUT, STRAWBERRY_MID, STRAWBERRY_PLANT,
+  BLUEBERRY, BLUEBERRY_SEED, BLUEBERRY_SPROUT, BLUEBERRY_MID, BLUEBERRY_PLANT, BLIND_BOX,
 } from '../blocks/data';
-import { WHITE_RADISH } from '../economy/radish';
-import { HEALTH, WIND } from '../../config';
+import { WANDER_GOODS } from '../economy/wanderGoods';
+import { BERRY, BLIND_BOX as BOX, HEALTH, WANDER_TRADER, WIND } from '../../config';
 import { RECIPES, SMELT, UNCRAFT } from './Recipes';
 import { catOf, festOf, TutorialCat, FestTag } from './manualCats';
 
@@ -34,6 +36,9 @@ export interface Tutorial {
   cat?: TutorialCat;
   /** 季节标记：snow=雪花（冬天）、pumpkin=南瓜（秋天） */
   fest?: FestTag;
+  /** 已下架的条目：编号留在表里不复用（玩法删了，可它后面还排着几十条，真删会把老存档里学会的编号挤错一位）。
+   *  下架条目手册里不显示、抽手册抽不到、不算进「集齐」——显示和计数只认 ACTIVE_TUTORIAL_IDS */
+  removed?: boolean;
 }
 
 export const TUTORIALS: Tutorial[] = (() => {
@@ -56,6 +61,10 @@ export const TUTORIALS: Tutorial[] = (() => {
   // 新配方挤进那一桶会把它和以后手写条目的编号往后推，所以沙球/雪球的两条配方另开一桶，排在 endEntries 后面
   const lastRecipes = new Set([SAND_BALL, SNOW_BALL]);
   const lastEntries: Tutorial[] = [];
+  // 再往后一桶（2026-12-26 加流浪商人时开）：草莓 / 蓝莓的拆籽配方 + 商人怎么用。lastEntries 里配方后面还接着手写条目，
+  // 新条目挤进去会把它们的编号往后推，所以另开一桶排在最后
+  const berryRecipes = new Set([STRAWBERRY_SEED, BLUEBERRY_SEED]);
+  const berryEntries: Tutorial[] = [];
   for (const r of RECIPES) {
     // 7 种床的配方只差地毯颜色，合成一条讲清楚，不然手册里看着像重复
     if (BED_IDS.includes(r.out) || r.quiet) continue;
@@ -65,7 +74,8 @@ export const TUTORIALS: Tutorial[] = (() => {
     const big = r.bench === 'food' ? '（要美食工作台）' : r.needs.length > 4 ? '（要 3×3 大合成台）' : '';
     const batch = r.scale ? '（放几个出几个）' : '';
     const bucket = swampRecipes.has(r.out) ? swampEntries : tailRecipes.has(r.out) ? tailEntries
-      : endRecipes.has(r.out) ? endEntries : lastRecipes.has(r.out) ? lastEntries : list;
+      : endRecipes.has(r.out) ? endEntries : lastRecipes.has(r.out) ? lastEntries
+      : berryRecipes.has(r.out) ? berryEntries : list;
     bucket.push({
       text: `合成：${needs} → ${name(r.out)}×${r.outCount}${big}${batch}`,
       icon: r.out, needs: r.needs, cat: catOf(r.out), fest: festOf(r.needs),
@@ -121,8 +131,8 @@ export const TUTORIALS: Tutorial[] = (() => {
   list.push({ text: `战斗：剑都是「材料×2 + ${name(STICK)}×1」合成的——木剑1.5倍拳、铁/雪花/血剑2倍、金剑2.5倍、钻石剑3倍；砍一刀磨1点耐久，用完剑断。雪花剑能把怪冻慢1秒，血腥之剑偶尔砍出4倍暴击`, icon: SWORD_WOOD, cat: 'equip' });
   // 腰包做法追加在最后，别打乱以前学会的方法编号
   list.push({ text: `装备：${name(WOOL_WHITE)}×4 + ${name(STICK)}×1 → ${name(BAG_WOOL)}（8格，穿在装备栏从头盔往下数第 4 格；光放羊毛会变成地毯，记得加根木棍当包带）；羊毛腰包 + 任意颜料×1 染成同颜色的腰包，+ 玻璃/杂草/树叶/竹子/白羽毛/橡胶/芒星碎片/星星碎片 包出对应材质的腰包`, icon: BAG_WOOL, needs: [[WOOL_WHITE, 4], [STICK, 1]], cat: 'equip' });
-  // 白萝卜炒股追加在最后，别打乱以前学会的方法编号
-  list.push({ text: `使用：黑色售卖机每周一卖白萝卜（进货价每个人 4~10 随机）；买回来盯着每天的回收价（每个人 2~12 随机），哪天高了全部卖出赚差价——到了下周一还没卖，萝卜会全烂掉`, icon: WHITE_RADISH, cat: 'misc' });
+  // 白萝卜炒股（2026-10-24 加，2026-12-25 用户定去掉）：这条只占着编号、不真删，理由见 Tutorial.removed
+  list.push({ text: '使用：黑色售卖机每周一卖白萝卜，盯着每天的回收价赚差价（已下架）', removed: true });
   // 绳索与美食工作台追加在最后，别打乱以前学会的方法编号
   list.push({ text: `使用：拿着${name(ROPE)}对准牛/猪/羊/鸟按 M 拴住，动物会跟着你走；再按 M 一次就放开（蒲公英驯服那套不受影响）`, icon: ROPE, cat: 'small' });
   list.push({ text: `使用：${name(FOOD_TABLE)}是独立的功能台——只能做美食配方，普通工作台做不了美食；它也做不了道具配方。只在自由岛能用，带不进大赛`, icon: FOOD_TABLE, cat: 'build' });
@@ -151,9 +161,20 @@ export const TUTORIALS: Tutorial[] = (() => {
   endEntries.push({ text: `装备：三件盔甲都穿在背包里小人旁边、从头盔往下数第 2 格；僵尸、苦力怕、河豚这些怪物打你时先扣盔甲的血（格子上显示的数字就是还剩多少血），扣到 0 盔甲就碎掉——铁盔甲 ${ARMOR_HP[IRON_ARMOR]} 血、金盔甲 ${ARMOR_HP[GOLD_ARMOR]} 血（你满血 ${HEALTH.MAX_HP}），无尽盔甲打不碎。摔落、岩浆、火烧、溺水、中毒这些不经过盔甲，照旧扣你的血；盔甲的血不会自己回满`, icon: IRON_ARMOR, cat: 'equip' });
   // 沙球 / 雪球怎么用（2026-12-19 用户定）：接在两条配方后面，排在整本手册最后。数字从 config.WIND 里取，改配置文字跟着变
   lastEntries.push({ text: `使用：手里拿着${name(SAND_BALL)}或${name(SNOW_BALL)}按 P 扔出去，球直着飞、最多飞 ${WIND.BALL_LIFE} 秒，砸中僵尸之类的怪物扣 ${WIND.BALL_DMG} 点血。沙漠里的沙风怪会朝你扔沙球（中一下扣 ${WIND.SAND_DMG} 点血，整 1 颗心），雪地里的风雪怪会朝你扔雪球（中一下扣 ${WIND.SNOW_DMG} 点血，半颗心，${WIND.SNOW_SLOW.seconds} 秒内走路速度减半）——球撞到方块就碎，躲在方块后面砸不到；打死它们掉 ${WIND.DROP_COUNT} 个沙子/雪块和一本手册`, icon: SAND_BALL, cat: 'equip' });
+  // —— 2026-12-26 流浪商人这一批：草莓 / 蓝莓怎么种、商人怎么用、盲盒能开出什么；排在整本手册的最末尾。数字从 config 里取 ——
+  const grow = (seed: number, sprout: number, mid: number, plant: number, fruit: number, drops: number, eat: string): string =>
+    `方法：拿着${name(seed)}对草地或泥土按 L 种下 → ${name(sprout)}，半天长成${name(mid)}，再过半天长成${name(plant)}；挖掉${name(plant)}得 ${drops} 个${name(fruit)}（苗 / 中苗挖掉退回 1 颗籽）。${name(fruit)}按 E 吃，${eat} +0.5 饥饿`;
+  berryEntries.push({ text: grow(STRAWBERRY_SEED, STRAWBERRY_SPROUT, STRAWBERRY_MID, STRAWBERRY_PLANT, STRAWBERRY, BERRY.STRAWBERRY_DROPS, '回 1 颗心'), icon: STRAWBERRY_SEED, cat: 'method' });
+  berryEntries.push({ text: grow(BLUEBERRY_SEED, BLUEBERRY_SPROUT, BLUEBERRY_MID, BLUEBERRY_PLANT, BLUEBERRY, BERRY.BLUEBERRY_DROPS, '回半颗心'), icon: BLUEBERRY_SEED, cat: 'method' });
+  const goodsLine = WANDER_GOODS.map(({ id, price }) => `${name(id)} ${price}`).join('、');
+  berryEntries.push({ text: `使用：流浪商人每逢${['周一', '周二', '周三', '周四', '周五', '周六', '周日'][WANDER_TRADER.WEEKDAY]}来你的岛上待一天（屏幕左上角的日期写着星期），站到他旁边按 M 就能买东西——七样货里随机挑 ${WANDER_TRADER.PICKS} 样：${goodsLine} 岛币；能学的金色做法都学会以后，金色DIY手册就买不了了`, icon: BLIND_BOX, cat: 'misc' });
+  berryEntries.push({ text: `使用：拿着${name(BLIND_BOX)}按 L 打开，随机得一样：石头、圆石、${name(ENDLESS_BLOCK)}、铁粒、泥土、${name(BLUEBERRY_SEED)}、${name(STRAWBERRY_SEED)}、${BOX.CARROTS} 个胡萝卜、${BOX.RICE_GRAIN} 个${name(RICE_GRAIN)}、玻璃、沙子（概率是别的两倍）、钓鱼竿、生河豚、${BOX.RAW_MEAT} 个生肉，或者 ${BOX.COINS} 岛币加一个盲盒`, icon: BLIND_BOX, cat: 'misc' });
   // 兜底：说明文字一模一样的只留一条
-  return [...new Map([...list, ...swampEntries, ...tailEntries, ...endEntries, ...lastEntries].map((t) => [t.text, t])).values()];
+  return [...new Map([...list, ...swampEntries, ...tailEntries, ...endEntries, ...lastEntries, ...berryEntries].map((t) => [t.text, t])).values()];
 })();
+
+/** 还挂在手册里的条目编号（跳过已下架的）：手册显示、抽 DIY 手册、算「集齐」都只认这些；编号还是 TUTORIALS 里的原编号 */
+export const ACTIVE_TUTORIAL_IDS: number[] = TUTORIALS.map((_, i) => i).filter((i) => !TUTORIALS[i].removed);
 
 /** 某个产物的「合成：… → X」条目在 TUTORIALS 里的编号（风怪的专属手册指名要教的那一条）；手册里没有这条配方返回 -1 */
 export const recipeEntryOf = (out: number): number =>

@@ -10,10 +10,10 @@ export const PORTAL = {
 };
 
 
-/** 灵魂虚空：传送过去只有一座 9×9×1 灵魂蓝木板平台，脚下全虚空；
+/** 灵魂虚空：传送过去只有一座 14×14×1 灵魂蓝木板平台，脚下全虚空；
  *  掉下去=掉出世界，回本岛床/复活点；平台上有幽灵鬼游荡 */
 export const VOID_REALM = {
-  PLATFORM: 9,       // 平台边长（格）
+  PLATFORM: 14,       // 平台边长（格）
   PLATFORM_Y: 10,    // 平台所在高度
   GHOST_MAX: 3,      // 同时在场的幽灵鬼上限
   GHOST_EVERY: 8,    // 补怪间隔（秒）
@@ -157,4 +157,17 @@ export const CS = {
   // CS 商店价目（CS 币）
   PRICES: { CONE: 100, AMMO: 100, FLASH: 200, GRENADE: 200, RIFLE: 500, TOXIC: 300, AK: 1000 },
   AMMO_PER_PACK: 16,    // 买一次弹药给多少发
+};
+
+/** NPC 的落脚点（四季旅者、流浪商人共用；旅者原来写死在 TravelerSys 里，2026-12-26 抽成共用的挪到这儿）：
+ *  在玩家周围 ring.near ~ ring.far 格的环带里，按 DIRECTIONS 个方位轮流找有实地的点，每个方位再加最多 JITTER 弧度的偏转免得每次都站同一个方向；
+ *  LOOK_DOWN = 从玩家头顶几格往下找地面，LOOK_UP = 找到后再从地面上方几格往下确认一次（地面上摞着东西就站它顶上）；
+ *  四面全是海找不到就退回复活点旁 SPAWN_DX / SPAWN_DZ 格 */
+export const NPC_SPOT = {
+  DIRECTIONS: 8,
+  JITTER: 0.5,
+  LOOK_DOWN: 6,
+  LOOK_UP: 3,
+  SPAWN_DX: 2.5,
+  SPAWN_DZ: 0.5,
 };

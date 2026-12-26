@@ -1,9 +1,14 @@
-/** 设置面板 — 电脑按 B、手机点「设」打开。
- *  现在管三件事：① 得到 DIY 手册怎么提示（大卡片带秒数 / 一行字 / 不提示）
+import {touchOptions} from '../touch/TouchLayout';
+import { isSaver,setSaver } from '../../render/Quality';
+import { skinButton } from '../theme/skin';
+/** 设置面板 — 电脑按 B、手机点暂停后进入设置。
+ *  ① 得到 DIY 手册怎么提示（大卡片带秒数 / 一行字 / 不提示）
  *               ② 游戏提示语显不显示
- *               ③ 自定义按键（只有电脑有这区；改键存账号，换电脑也在）
+ *               ③ 自定义按键（仅桌面）和本机菜单动画
  *  设置存 localStorage + 服务器（Settings.ts），换存档不换机器就不用重设 */
 
+import { syncMotion } from '../theme/motion';
+import { icon } from '../theme/icons';
 import { Action } from '../../config';
 import { GameSettings, ManualNotify, getSettings, setSettings } from '../account/Settings';
 import {
@@ -23,7 +28,7 @@ const KEY_GROUPS: { name: string; actions: Action[] }[] = [
   },
   {
     name: '⚙️ 功能控制',
-    actions: ['save', 'respawn', 'book', 'settings', 'pause', 'quit', 'hall', 'board', 'mail', 'give', 'chat', 'toggleHunger', 'toggleView'],
+    actions: ['save', 'respawn', 'book', 'guide', 'settings', 'pause', 'quit', 'hall', 'board', 'mail', 'give', 'chat', 'toggleHunger', 'toggleView'],
   },
 ];
 
@@ -36,8 +41,9 @@ export class SettingsPanel {
   private keyMsg: HTMLElement | null = null;
   private capturing: { a: Action; slot: 0 | 1; btn: HTMLButtonElement } | null = null;
 
-  constructor() {
+  constructor(private onClose?: () => void) {
     this.el = document.createElement('div');
+    this.el.className = 'inv-overlay';
     Object.assign(this.el.style, {
       position: 'fixed', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center',
       background: 'rgba(0,0,0,0.45)', zIndex: '60',
@@ -46,27 +52,27 @@ export class SettingsPanel {
     // 电脑版宽卡片（按键要平铺开）；手机照旧竖排窄卡片
     const wide = !isMobile();
     const card = document.createElement('div');
-    Object.assign(card.style, {
-      width: wide ? 'min(96vw, 880px)' : 'min(92vw, 420px)',
-      display: 'flex', flexDirection: 'column', gap: '12px',
-      padding: '16px', borderRadius: '14px', background: 'var(--panel-bg, #23283a)', color: 'var(--text, #f2f4f8)',
-      boxShadow: '0 12px 40px rgba(0,0,0,0.45)', fontFamily: 'inherit', fontSize: '14px',
-      maxHeight: '88vh', overflowY: 'auto',
-    } as Partial<CSSStyleDeclaration>);
-
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', '设置');
+    card.className = 'settings-card';
+    card.style.width = wide ? 'min(96vw, 880px)' : 'min(92vw, 420px)';
     const title = document.createElement('div');
-    Object.assign(title.style, { fontSize: '17px', fontWeight: '700' });
-    title.textContent = '⚙️ 设置';
+    title.className = 'settings-title';
+    title.innerHTML =
+      icon('gear') + '<h2>设置</h2><button class="sky-close" aria-label="关闭">' + icon('close') + '</button>';
+    title.querySelector('button')!.onclick = () => this.close();
+    title.insertBefore(skinButton(),title.lastElementChild);
 
     // —— 手册提示方式：三个单选 ——
     const manualTitle = document.createElement('div');
-    manualTitle.textContent = '得到 DIY 手册时：';
+    manualTitle.textContent = '得到 DIY 手册时';
     const opts: { v: ManualNotify; label: string }[] = [
       { v: 'paper', label: '弹大卡片' },
       { v: 'text', label: '只显示一行字' },
       { v: 'off', label: '完全不显示' },
     ];
     const radioRow = document.createElement('div');
+    radioRow.className = 'manual-notify';
     // 宽卡片里选项横着排，给下面的按键区省高度；手机窄卡片照旧竖排
     Object.assign(radioRow.style, {
       display: 'flex', flexDirection: wide ? 'row' : 'column', flexWrap: 'wrap', gap: '6px 18px',
@@ -112,17 +118,30 @@ export class SettingsPanel {
     const keySection = isMobile() ? null : this.buildKeySection();
 
     const closeBtn = document.createElement('button');
-    closeBtn.textContent = '关 闭';
-    Object.assign(closeBtn.style, {
-      alignSelf: 'center', padding: '8px 26px', borderRadius: '8px', border: 'none',
-      background: '#8ec07c', color: '#1d2021', fontWeight: '700', cursor: 'pointer', fontSize: '14px',
-    } as Partial<CSSStyleDeclaration>);
+    closeBtn.textContent = '完成';
+    closeBtn.className = 'block green';
     closeBtn.addEventListener('click', () => this.close());
 
     // 偏好单独一行横条（宽卡片里 radioRow 已是横排）；按键区占满整行宽度
     const prefs = document.createElement('div');
     Object.assign(prefs.style, { display: 'flex', flexDirection: 'column', gap: '8px' });
-    prefs.append(manualTitle, radioRow, tipsLab);
+    const motion = document.createElement('label');
+    motion.className = 'motion-switch';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = syncMotion();
+    checkbox.onchange = () => syncMotion(checkbox.checked);
+    motion.append(checkbox, '播放菜单动画（本设备）');
+    const saver=document.createElement('label');
+    const low=document.createElement('input');
+    low.type='checkbox';
+    low.checked=isSaver();
+    low.onchange=()=>setSaver(low.checked);
+    saver.append(low,' 省电画质（减少粒子，关闭阴影和泛光）');
+    prefs.append(manualTitle, radioRow, tipsLab, motion,saver);
+    const touch=wide?null:touchOptions();
+    if(touch)prefs.append(touch.host);
+    this.syncPrefs=()=>{low.checked=isSaver();touch?.sync()};
     card.append(title, prefs);
     if (keySection) card.appendChild(keySection);
     card.appendChild(closeBtn);
@@ -135,6 +154,7 @@ export class SettingsPanel {
     document.body.appendChild(this.el);
   }
 
+  private syncPrefs:()=>void;
   private radios: HTMLInputElement[];
   private tipsBox: HTMLInputElement;
 
@@ -142,6 +162,7 @@ export class SettingsPanel {
 
   /** 每次打开都把最新设置刷进控件（别处改过也不会错位） */
   open(): void {
+    this.syncPrefs();
     const s = getSettings();
     for (const r of this.radios) r.checked = r.value === s.manual;
     this.slider.value = String(s.paperSeconds);
@@ -149,11 +170,13 @@ export class SettingsPanel {
     this.tipsBox.checked = s.tips;
     this.refreshKeyGrids();
     this.el.style.display = 'flex';
+    this.el.querySelector<HTMLButtonElement>('.sky-close')!.focus({ preventScroll: true });
   }
 
   close(): void {
     this.stopCapture();
     this.el.style.display = 'none';
+    this.onClose?.();
   }
   toggle(): void { this.visible ? this.close() : this.open(); }
 
@@ -172,7 +195,7 @@ export class SettingsPanel {
     Object.assign(head.style, { fontSize: '12px', opacity: '0.75' });
 
     this.keyMsg = document.createElement('div');
-    Object.assign(this.keyMsg.style, { fontSize: '12px', color: '#fb4934', minHeight: '14px' });
+    Object.assign(this.keyMsg.style, { fontSize: '12px', color: 'var(--danger)', minHeight: '14px' });
     wrap.append(head, this.keyMsg);
 
     // 三组分开平铺：组标题 + 格子阵，横向铺满
@@ -221,7 +244,7 @@ export class SettingsPanel {
     const tile = document.createElement('div');
     Object.assign(tile.style, {
       display: 'flex', flexDirection: 'column', gap: '4px',
-      padding: '6px 8px', borderRadius: '8px', border: '1px solid #3c3836', background: '#2a2827',
+      padding: '6px 8px', borderRadius: '8px', border: '1px solid #c89656', background: 'var(--inset)',
     });
     const name = document.createElement('div');
     name.textContent = ACTION_LABEL[a];
@@ -233,7 +256,7 @@ export class SettingsPanel {
     if (isLocked(a)) {
       // ESC 解锁鼠标是浏览器定死的，不给换
       const fixed = document.createElement('span');
-      fixed.textContent = `${bindingLabel(a)}（定死）`;
+      fixed.textContent = `${bindingLabel(a)}（固定）`;
       Object.assign(fixed.style, { fontSize: '12px', opacity: '0.6' });
       btnRow.appendChild(fixed);
     } else {
@@ -261,7 +284,7 @@ export class SettingsPanel {
     btn.title = slot === 0 ? '主键' : '副键';
     Object.assign(btn.style, {
       minWidth: '40px', padding: '2px 8px', borderRadius: '6px', fontSize: '12px',
-      border: '1px solid #504945', background: '#32302f', color: '#f2f4f8', cursor: 'pointer',
+      border: '1px solid #504945', background: '#fffcf2', color: '#302739', cursor: 'pointer',
     } as Partial<CSSStyleDeclaration>);
     btn.addEventListener('click', () => this.startCapture(a, slot, btn));
     return btn;
@@ -279,8 +302,8 @@ export class SettingsPanel {
 
   private stopCapture(): void {
     if (this.capturing) {
-      this.capturing.btn.style.background = '#32302f';
-      this.capturing.btn.style.color = '#f2f4f8';
+      this.capturing.btn.style.background = '#fffcf2';
+      this.capturing.btn.style.color = '#302739';
       this.capturing = null;
       this.refreshKeyGrids();
     }

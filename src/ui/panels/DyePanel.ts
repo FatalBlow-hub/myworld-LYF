@@ -3,6 +3,7 @@
  *  星空染色台：色板多出灰/天鹅黄/淡草绿/星空色，还能把颜料两两融合出新颜料；
  *  没带地毯也能开门融合。不选颜色直接关掉会退还地毯 */
 
+import { panelTitle } from '../theme/panelTitle';
 import { BLOCKS, CARPET_IDS, CARPET_EXTRA, CARPET_STAR, COLOR_CSS } from '../../world/blocks/Block';
 import { FUSIONS } from '../../world/recipes/Recipes';
 import { Inventory } from '../../player/Inventory';
@@ -36,7 +37,7 @@ export class DyePanel {
 
     this.title = document.createElement('p');
     this.title.className = 'inv-sub';
-    win.appendChild(this.title);
+    win.append(panelTitle(this.title, 'cube', () => this.close()));
 
     this.grid = document.createElement('div');
     this.grid.className = 'inv-grid';
@@ -77,7 +78,7 @@ export class DyePanel {
   /** 摆色板：一个色块一个地毯颜色 */
   private buildSwatches(ids: number[]): void {
     this.grid.innerHTML = '';
-    this.grid.style.gridTemplateColumns = `repeat(${ids.length}, 44px)`;
+    this.grid.style.gridTemplateColumns = `repeat(${ids.length}, var(--cell))`;
     for (const id of ids) {
       const b = document.createElement('div');
       b.className = 'slotbox dye-swatch';

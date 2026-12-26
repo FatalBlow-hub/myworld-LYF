@@ -46,7 +46,10 @@ interface SaveCtx {
   paused: () => boolean;
   /** 第一/第三视角：跟着存档走（2026-12-19 用户定：第一视角也要有存档） */
   view: () => ViewMode;
-  slot: () => number;
+  field?: () => SaveData['field'];
+  /** 账号槽位由菜单指定。快捷栏选中的格子才写进 SaveData.slot。 */
+  saveSlot: () => number;
+  hotbarSlot: () => number;
   islandType: () => IslandType;
   spawn: () => Pos;
   setSpawn: (p: Pos) => void;
@@ -62,7 +65,7 @@ interface SaveCtx {
 }
 
 export class SaveController {
-  private slotValue = 0;
+  cardSaleId = 0;
   private islandSaveValue: SaveData | null = null;
   private saveTimer = SAVE.EVERY;
   private everCreativeValue = false;
@@ -72,9 +75,6 @@ export class SaveController {
 
   constructor(private ctx: SaveCtx) {}
 
-  /** 存档槽位与 everCreative 台账：Game 用 getter/setter 委托过来，调用点不用改 */
-  get slot(): number { return this.slotValue; }
-  set slot(v: number) { this.slotValue = v; }
   get islandSave(): SaveData | null { return this.islandSaveValue; }
   set islandSave(v: SaveData | null) { this.islandSaveValue = v; }
   get everCreative(): boolean { return this.everCreativeValue; }
@@ -130,7 +130,7 @@ export class SaveController {
       mode: inv.mode, everCreative: this.everCreativeValue, islandType: this.ctx.islandType(),
       character: this.ctx.appearance().character, skins: this.ctx.appearance().owned, spawn: this.ctx.spawn(), body: this.ctx.body()!,
       coins: this.ctx.coins(),
-      health: this.ctx.health()!, hunger: this.ctx.hunger()!, slot: this.ctx.slot(), inv,
+      health: this.ctx.health()!, hunger: this.ctx.hunger()!, slot: this.ctx.hotbarSlot(), inv,
       world: this.ctx.world(), fires: this.ctx.fires(), animals: this.ctx.mobs().animals, zombies: this.ctx.mobs().zombies, drops: this.ctx.drops(),
       tanks: this.ctx.vehicles().tanks, challenge: this.ctx.challenge(), learned: this.ctx.book().learnedIds(),
       creepers: this.ctx.mobs().creepers,
@@ -142,14 +142,16 @@ export class SaveController {
       pvzLondon: pc.best.london, pvzXian: pc.best.xian, pvzJade: pc.best.jade,
       pvzSun: pc.sun, pvzUnlocks: pc.unlocks, pvzPick: pc.pick, pcs: pc.pcs,
     });
+    if (this.cardSaleId) data.cardSaleId = this.cardSaleId;
+    if (this.ctx.field) data.field = this.ctx.field();
     this.islandSaveValue = JSON.parse(JSON.stringify(data)) as SaveData;
-    writeSave(this.slotValue, data);
+    writeSave(this.ctx.saveSlot(), data);
   }
 
   /** 在大厅/外岛时的轻量存档：不动本岛的地形和房子，只把随身背包、岛币、血条饿条并回本岛存档——
    *  不然在外岛摘的桃子、挣的岛币，一刷新页面或退出登录就全没了 */
   private saveCarryOnly(): void {
-    const save = readSave(this.slotValue) ?? this.islandSaveValue;
+    const save = readSave(this.ctx.saveSlot()) ?? this.islandSaveValue;
     if (!save) return;
     const inv = this.ctx.inventory()!;
     const clone = (s: typeof inv.hotbar) => s.map((x) => (x ? { ...x } : null));
@@ -159,17 +161,19 @@ export class SaveController {
       held: inv.held ? { ...inv.held } : null,
     };
     save.coins = this.ctx.coins();
+    save.cardSaleId = this.cardSaleId;
     save.hp = this.ctx.health()!.hp; save.oxygen = this.ctx.health()!.oxygen;
     save.hunger = this.ctx.hunger()!.value; save.hungerOn = this.ctx.hunger()!.enabled;
-    save.slot = this.ctx.slot(); save.mode = inv.mode;
+    save.slot = this.ctx.hotbarSlot(); save.mode = inv.mode;
     save.everCreative = this.everCreativeValue || inv.mode === 'creative';
     save.character = this.ctx.appearance().character; save.skins = [...this.ctx.appearance().owned];
+    if (this.ctx.field) save.field = this.ctx.field();
     save.view = this.ctx.view(); // 在大厅/外岛切的视角也记下来
     // 商店记账也跟着随身走：不然在大厅买的限量货/黑色售卖机买的货，一换场景记录就丢了（能重复买）
     save.shopQuota = this.ctx.quota();
     save.blackMarket = this.ctx.market();
     this.islandSaveValue = JSON.parse(JSON.stringify(save)) as SaveData;
-    writeSave(this.slotValue, save);
+    writeSave(this.ctx.saveSlot(), save);
   }
 
   /** 读档：把整份 SaveData 灌回各模块，返回供 begin 续接的 paused/dayTime/date 等 */
@@ -181,8 +185,9 @@ export class SaveController {
       tanks: this.ctx.vehicles().tanks, challenge: this.ctx.challenge(),
       creepers: this.ctx.mobs().creepers,
     });
-    this.ctx.setSpawn(r.spawn); this.slotValue = r.slot; this.ctx.setIslandType(r.islandType);
+    this.ctx.setSpawn(r.spawn); this.ctx.setIslandType(r.islandType);
     this.ctx.setCoins(r.coins);
+    this.cardSaleId = save.cardSaleId ?? 0;
     this.ctx.setQuota(r.shopQuota);
     this.ctx.setMarket(r.blackMarket);
     this.everCreativeValue = this.everCreativeValue || r.everCreative || this.ctx.inventory()!.mode === 'creative';

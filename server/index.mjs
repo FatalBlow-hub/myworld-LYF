@@ -31,6 +31,7 @@ import { attachAddict, syncAdmins } from './addict.mjs';
 import { attachGameState } from './gamestate.mjs';
 import { attachBoard } from './board.mjs';
 import { attachSettings } from './settings.mjs';
+import { attachCards } from './cards.mjs';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..'); // 项目根目录
 const DIST = join(ROOT, 'dist');          // vite 打包出来的静态文件
@@ -301,6 +302,7 @@ function handleVisitWorld(req, res, ip) {
 /* ---------------- 静态文件 ---------------- */
 
 const MIME = {
+  '.webp': 'image/webp',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
@@ -350,6 +352,7 @@ const server = createServer(async (req, res) => {
       || req.socket.remoteAddress || '?';
     const url = req.url ?? '/';
     if (url.startsWith('/api/auth/')) return await handleAuth(req, res, ip);
+    if (url === '/api/reward-cards') return await handleCards(req, res, ip);
     if (url.startsWith('/api/save')) return await handleSave(req, res, ip);
     if (url.startsWith('/api/visit/world')) return handleVisitWorld(req, res, ip);
     // 游戏状态权威化：家长配置（游戏启动时拉）+ 控制台的岛币/强制项接口（要排在 /api/admin 前面）
@@ -383,6 +386,7 @@ const addict = attachAddict({ db, currentUser, send, sendErr, readBody, limited,
 
 // 挂上游戏状态权威化（权威岛币 + 家长强制项，独立模块 server/gamestate.mjs）
 const gs = attachGameState({ db, currentUser, send, sendErr, readBody, limited, API_LIMIT });
+const handleCards = attachCards({ db, currentUser, send, sendErr, readBody, limited, API_LIMIT, addict, gs });
 
 // 挂上大厅留言板 + 信箱（独立模块 server/board.mjs）
 const board = attachBoard({ db, currentUser, send, sendErr, readBody });

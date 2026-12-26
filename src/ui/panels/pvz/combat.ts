@@ -1,18 +1,18 @@
 /** 植物大战僵尸·弹道逻辑 — 子弹飞行/命中/穿透/腐败球（从 engine.ts 拆出）
  *
- *  2026-12-04 新弹种：aqua 水豆(可穿透) / epea 电能豆(麻痹) / roller 仙人掌刺球(穿透+命中停顿)。
+ *  2026-12-04 新弹种：aqua 水豆(可穿透) / epea 电能豆(麻痹)。
  *  通用树桩（冰炬/未来炬/扬刀/水豆）在子弹穿过自己那一列时改造子弹，逻辑在 extra.ts。 */
 
-import { COLS, plantCn, ZOMBIES, BALL_SPEED, BALL_AQUA_DMG, CACTUS_DWELL, EPOPPA_STUN, EPOPPA_KNOCK_CHANCE, EPOPPA_KNOCK_DIST, KNOCK_MAX_X, MOSSPEA_POISON } from './data';
+import { COLS, plantCn, ZOMBIES, BALL_SPEED, BALL_AQUA_DMG, CACTUS_DMG, CACTUS_EVERY, CACTUS_RANGE, EPOPPA_STUN, EPOPPA_KNOCK_CHANCE, EPOPPA_KNOCK_DIST, MOSSPEA_POISON } from './data';
 import { JADE_FREEZE } from './jade-data';
 import type { PvzSim } from './engine';
 import { torchPass } from './extra';
 import { wildTorchPass } from './wild';
-import { isBossKind } from './boss';
+import { electricTarget, pushBack } from './knockback';
 
 export function tickProjs(sim: PvzSim, dt: number): void {
   for (const pr of sim.projs) {
-    if ((pr.wait ?? 0) > 0) { pr.wait! -= dt; continue; } // 未来炬复制的子弹延迟0.1秒/刺球命中停顿
+    if ((pr.wait ?? 0) > 0) { pr.wait! -= dt; continue; } // 未来炬复制的子弹延迟0.1秒
     // 抛物线弹（飞刀/蒲公英炸弹）：缓动飞向落点，落地瞬间才算命中（能越过坚果砸到后面的怪/气球）
     const landing = pr.kind === 'knife' || pr.kind === 'bomb';
     if (landing) pr.x += (pr.tx - pr.x) * Math.min(1, dt * 4);
@@ -36,17 +36,15 @@ export function tickProjs(sim: PvzSim, dt: number): void {
         (pr.ballHits ??= new Set()).add(ball);
       }
     }
-    // 穿透弹（箭羽草/水豆穿透版/刺球）：打穿这一行所有僵尸，每只只结算一次
-    if (pr.kind === 'arrow' || pr.kind === 'roller' || (pr.kind === 'aqua' && pr.pierce)) {
+    // 穿透弹（箭羽草/水豆穿透版）：打穿这一行所有僵尸，每只只结算一次
+    if (pr.kind === 'arrow' || (pr.kind === 'aqua' && pr.pierce)) {
       for (const z of sim.zombies) {
         if (z.dead || z.row !== pr.row || Math.abs(z.x - pr.x) >= 0.45 || z.x <= 0 || z.charm || pr.hits!.has(z)) continue;
-        if (pr.kind === 'roller' && ZOMBIES[z.kind].flying) continue; // 地面刺球打不到气球
         pr.hits!.add(z);
         if (ZOMBIES[z.kind].flying) sim.popBalloon(z); // 穿透弹打破气球后继续飞
         else {
           sim.hurt(z, pr.dmg);
           if (pr.ice) z.slowT = Math.max(z.slowT, 4); // 冰炬改造的子弹附冰
-          if (pr.kind === 'roller') pr.wait = CACTUS_DWELL; // 命中停 0.2 秒再继续滚
         }
       }
     } else if (landing) {
@@ -64,7 +62,7 @@ export function tickProjs(sim: PvzSim, dt: number): void {
     } else {
       // 直线弹（豌豆/冰/毒/藓/小炸/电/水）：打同行第一个活僵尸（小炸弹能崩气球），不打魅惑队友
       const hit = sim.zombies.find((z) => !z.dead && z.row === pr.row && Math.abs(z.x - pr.x) < 0.45 && z.x > 0 && !z.charm
-        && (pr.kind === 'minibomb' || !ZOMBIES[z.kind].flying));
+        && z.state !== 'gone' && (pr.kind === 'epea' ? electricTarget(z) : pr.kind === 'minibomb' || !ZOMBIES[z.kind].flying));
       if (hit) {
         if (ZOMBIES[hit.kind].flying) { sim.popBalloon(hit); pr.dmg = -1; }
         else {
@@ -76,13 +74,11 @@ export function tickProjs(sim: PvzSim, dt: number): void {
           if (pr.space) hit.poisonT = Math.max(hit.poisonT, 3); // 太空子弹附带太空效果
           if (pr.kind === 'moss') hit.poisonT = Math.max(hit.poisonT, MOSSPEA_POISON);
           sim.hurt(hit, pr.dmg);
-          if (pr.kind === 'epea') hit.zapT = EPOPPA_STUN; // 电能豆麻痹 0.5 秒
+          if (pr.kind === 'epea' && !hit.dead) {
+            hit.zapT = EPOPPA_STUN;
+            if (Math.random() < EPOPPA_KNOCK_CHANCE) pushBack(hit, EPOPPA_KNOCK_DIST);
+          }
           if (pr.kind === 'jade') sim.emeraldFreeze(hit, JADE_FREEZE); // 翡翠子弹：绿色翡翠冰块冻 1 秒（车/BOSS 免疫）
-          // 电能豆 1/3 概率把僵尸往后击退 0.5 格（2026-12-06 用户定）；BOSS 站桩不吃击退——
-          // 它们的位置不会自己走回来，被推出右边界（x>10）后子弹够不着，这关就打不赢了。
-          // 击退最多退到草坪右缘（KNOCK_MAX_X）：再往外就出屏了，玩家看到的是僵尸「突然隐身」（2026-12-06 用户报障）；
-          // 屏幕外正在走进来的僵尸(x>右缘)算出来是 0，不会被反过来拽进草坪
-          if (pr.kind === 'epea' && !hit.dead && !isBossKind(hit.kind) && Math.random() < EPOPPA_KNOCK_CHANCE) hit.x += Math.min(EPOPPA_KNOCK_DIST, Math.max(0, KNOCK_MAX_X - hit.x));
           pr.dmg = -1;
         }
       }
@@ -105,4 +101,40 @@ export function tickBalls(sim: PvzSim, dt: number): void {
     if (b.x < -0.5) b.hp = 0;
   }
   sim.balls = sim.balls.filter((b) => b.hp > 0);
+}
+
+/** 仙人掌球与普通僵尸等速向右滚。对每只地面敌人分别计时，离开即清零。 */
+export function tickRollers(sim: PvzSim, dt: number, starts: readonly number[]): void {
+  if (dt <= 0) return;
+  for (const b of sim.rollers) {
+    const from = b.x;
+    b.x += ZOMBIES.basic.speed * dt;
+    const exit = Math.min(1, (COLS - from) / (b.x - from));
+    for (const [i, z] of sim.zombies.entries()) {
+      if (z.dead || z.charm || z.row !== b.row || z.state === 'dig' || z.state === 'gone' || ZOMBIES[z.kind].flying) {
+        b.contacts.delete(z);
+        continue;
+      }
+      // 相对距离从 a 变到 d。把这一帧裁到 [-半格, 半格] 内，掉帧也不会多扣、漏扣。
+      const a = (starts[i] ?? z.x) - from, d = z.x - b.x;
+      const inside = Math.abs(a) <= CACTUS_RANGE;
+      if (!inside) b.contacts.delete(z);
+      let begin = 0, end = exit;
+      if (a === d) {
+        if (!inside) continue;
+      } else {
+        const left = (-CACTUS_RANGE - a) / (d - a), right = (CACTUS_RANGE - a) / (d - a);
+        begin = Math.max(0, Math.min(left, right));
+        end = Math.min(end, Math.max(left, right));
+      }
+      let contact = (b.contacts.get(z) ?? 0) + Math.max(0, end - begin) * dt;
+      while (!z.dead && contact + 1e-9 >= CACTUS_EVERY) {
+        contact -= CACTUS_EVERY;
+        sim.hurt(z, CACTUS_DMG);
+      }
+      if (!z.dead && Math.abs(d) <= CACTUS_RANGE) b.contacts.set(z, Math.max(0, contact));
+      else b.contacts.delete(z);
+    }
+  }
+  sim.rollers = sim.rollers.filter((b) => b.x < COLS);
 }

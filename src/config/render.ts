@@ -124,3 +124,18 @@ export const BLOOM = {
   THRESHOLD: 0.88, STRENGTH: 0.35, RADIUS: 0.3,
   SAMPLES: 4, GLOW_COLOR: [1.35, 1.35, 1.45] as const,
 } as const;
+
+/** 野外显示。地图只拼装已加载区块，不向地形生成器请求新数据。 */
+export const FIELD_VIEW = {
+  hitMarkerMs: 130,
+  mapRadius: 32,
+  mapPeriod: 0.22,
+  projectionMs: 1200,
+  logRows: 30,
+  pickupMergeMs: 1400,
+  pickupShowMs: 2650,
+  airParticles: { high: 84, medium: 38, low: 10 },
+  skateParticles: 24,
+  skateLifetime: 0.34,
+  dangerDistance: 6,
+} as const;

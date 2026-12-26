@@ -7,7 +7,7 @@ import type { BlockDef } from './data';
 
 export const CHUNK_ROLL = 359;        // 春卷（踏青节）
 export const CALAMUS = 360;           // 菖蒲叶（方块：夏季长在水面）
-export const POUCH_CALAMUS = 361;     // 菖蒲香囊（佩戴：4 格内怪物每 4 秒扣 1 血）
+export const POUCH_CALAMUS = 361;     // 菖蒲香囊（佩戴时抵挡一次死亡，恢复 5 颗心）
 export const SHIELD_CALAMUS = 362;    // 菖蒲护盾（佩戴：踩柳条陷阱不触发）
 export const HARVEST_PLATTER = 363;   // 丰收拼盘（丰收节）
 export const BEAD_RED = 364;          // 装饰珠子·红

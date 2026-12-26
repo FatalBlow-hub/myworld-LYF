@@ -4,7 +4,7 @@
 
 import type { BlockDef } from './data';
 
-export const PETAL_SAKURA = 338; // 樱花花瓣：夏季树冠采下来的（337 是白萝卜，别占用）
+export const PETAL_SAKURA = 338; // 樱花花瓣：夏季树冠采下来的（337 原是白萝卜，2026-12-25 下架，编号保留不复用）
 export const MAPLE_LEAF = 339;   // 枫叶：秋季树冠采下来的
 
 const itemDef = (cn: string, tex: string): BlockDef => ({

@@ -50,6 +50,25 @@ export function inCavePlan(plan: CavePlan, x: number, y: number, z: number): boo
     && y >= plan.y0 - 1 && y <= plan.y0 + plan.hgt;
 }
 
+/** 石丘（连外壳）在地上的四至：方块下标 minX ~ maxX、minZ ~ maxZ。天然矿洞是地表石丘，这一圈就是它在地上占的那一片 */
+export function caveOuterRect(plan: CavePlan): { minX: number; minZ: number; maxX: number; maxZ: number } {
+  return {
+    minX: plan.x0 - plan.shell, minZ: plan.z0 - plan.shell,
+    maxX: plan.x0 + plan.len + plan.shell - 1, maxZ: plan.z0 + plan.wid + plan.shell - 1,
+  };
+}
+
+/** 这一块离石丘（连外壳）几格：在石丘那一片里是 0，往外按横、竖里较大的那个算（走方格的距离） */
+export function caveEdgeDist(plan: CavePlan, x: number, z: number): number {
+  const r = caveOuterRect(plan);
+  return Math.max(r.minX - x, x - r.maxX, r.minZ - z, z - r.maxZ, 0);
+}
+
+/** 这个位置算不算「这个洞附近」：在石丘里，或者离外壳不超过 range 格（洞外附近刷在哪、上限数几只，都按它量） */
+export function nearCavePlan(plan: CavePlan, x: number, z: number, range: number): boolean {
+  return caveEdgeDist(plan, Math.floor(x), Math.floor(z)) <= range;
+}
+
 /** 确定性伪随机（和 TerrainGen 同一套思路，按区块坐标 + 地形种子算） */
 function hash2(x: number, z: number, seed: number): number {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263) + Math.imul(seed | 0, 974634)) | 0;

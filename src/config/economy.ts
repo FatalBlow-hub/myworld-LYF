@@ -1,4 +1,4 @@
-/** 全局配置 — 经济：售卖机/黑色木镐/白萝卜/收购箱价目表（2026-10-29 从 config.ts 拆出） */
+/** 全局配置 — 经济：售卖机/黑色木镐/收购箱价目表（2026-10-29 从 config.ts 拆出） */
 
 /** 商店：售卖机买价与收购箱规则（单位：岛币，可以带小数） */
 export const SHOP = {
@@ -15,20 +15,30 @@ export const SHOP = {
   SKIN_TECH_PRICE: 89,       // 特殊物品售卖机：科技史蒂夫皮肤（买一次永久解锁）
   SKIN_CRYSTAL_PRICE: 78,    // 特殊物品售卖机：蓝色水晶盔甲史蒂夫皮肤（买一次永久解锁）
   SKIN_DOG_PRICE: 58,        // 特殊物品售卖机：嘉宾犬人皮肤（买一次永久解锁）
+  SKIN_STARFOX_PRICE: 58,    // 星邮小狐，与嘉宾犬人同价
   SKIN_RAINBOW_PRICE: 158,   // 特殊物品售卖机：彩色史蒂夫皮肤（买一次永久解锁）
   SKIN_GHOST_PRICE: 69,      // 特殊物品售卖机：史蒂夫鬼版·万圣节（买一次永久解锁）
   SKIN_PUMPKIN_PRICE: 32,    // 特殊物品售卖机：史蒂夫南瓜头版·万圣节（买一次永久解锁）
 };
 
+/** 流浪商人（2026-12-26 用户定）：七样货里随机挑三样卖，价钱单位是岛币。货是哪七样在 world/economy/wanderGoods.ts。
+ *  出现的日子用户没说，AI 定成「每逢周一来自己的岛上待一天」（游戏日历 7 天一轮，HUD 日期那一行写着星期）——想换节奏改 WEEKDAY */
+export const WANDER_TRADER = {
+  PICKS: 3,        // 七样里挑几样
+  WEEKDAY: 0,      // 星期几来（0 = 周一）
+  NEAR: 8,         // 出现在玩家周围几格以外（不贴脸）
+  FAR: 12,         // ……到几格以内
+  TALK_DIST: 3,    // 站多近能跟他买东西（格）
+  PRICE: { STRAWBERRY_SEED: 6.5, BLUEBERRY_SEED: 4.5, COBBLE: 4.5, GOLD_MANUAL: 20, ENDLESS_BLOCK: 543, IRON_NUGGET: 10.5, BLIND_BOX: 20 },
+};
 
-/** 白萝卜价格（2026-10-29 设定）：周一黑色售卖机进货价 4~10 岛币随机，
- *  每天回收价 2~12 岛币随机；都按「账号名 + 日期」当种子摇，同一个人同一天固定；
- *  下周一还没卖 → 全部烂掉 */
-export const RADISH = {
-  BUY_MIN: 4,
-  BUY_MAX: 10,
-  SELL_MIN: 2,
-  SELL_MAX: 12,
+/** 盲盒（流浪商人卖的）：16 签等概率，沙子占两签（用户原话「概率占两个，相当于两个」） */
+export const BLIND_BOX = {
+  CARROTS: 3,      // 「三个胡萝卜」
+  RICE_GRAIN: 30,  // 「30 个麦粒」（游戏里这种作物叫稻粒）
+  RAW_MEAT: 63,    // 「63 个生肉」
+  COINS: 3,        // 「三岛币加一个盲盒」：给 3 个岛币，盒子里再滚出一个盲盒
+  SAND_WEIGHT: 2,  // 沙子占几签
 };
 
 

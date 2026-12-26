@@ -2,6 +2,8 @@
  *
  *  免费的解锁直接学；标了收费的（菖蒲护盾、彩珠礼花）要花 3 岛币，钱不够按钮灰掉。 */
 
+import { panelTitle } from '../theme/panelTitle';
+import { itemIcon } from '../hud/itemIcon';
 import { SEASON_FOOD } from '../../config';
 import { Atlas } from '../../render/textures/Textures';
 import { BLOCKS } from '../../world/blocks/Block';
@@ -44,18 +46,19 @@ export class TravelerPanel {
     const t = document.createElement('p');
     t.className = 'inv-sub';
     t.textContent = `${title} · 余额 ${fmtCoins(this.coins())} 岛币`;
-    this.win.appendChild(t);
+    this.win.append(panelTitle(t, 'book', () => this.close()));
 
     const say = document.createElement('p');
-    say.style.cssText = 'font-size:14px;text-align:left;line-height:1.6;margin:6px 0;color:#e8e8d0;';
+    say.style.cssText = 'font-size:14px;text-align:left;line-height:1.6;margin:6px 0;color:var(--muted);';
     say.textContent = greeting;
     this.win.appendChild(say);
 
     for (const o of offers) {
       const row = document.createElement('div');
+    row.className = 'trade-row';
       row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:5px 2px;';
       const img = document.createElement('img');
-      img.src = this.atlas.iconFor(o.id);
+      img.src = itemIcon(this.atlas, o.id);
       img.style.cssText = 'width:32px;height:32px;image-rendering:pixelated;';
       row.appendChild(img);
 

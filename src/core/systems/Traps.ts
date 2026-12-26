@@ -1,6 +1,6 @@
-/** 陷阱与菖蒲配饰系统 — 柳条陷阱的放置/触发/自毁，菖蒲护盾挡伤与香囊光环/耐久（2026-10-29 从 Game.ts 抽出） */
+/** 陷阱与菖蒲配饰系统 — 柳条陷阱的放置/触发/自毁，菖蒲护盾挡伤与耐久（2026-10-29 从 Game.ts 抽出） */
 
-import { AIR, isPlant, POUCH_CALAMUS, SHIELD_CALAMUS, TRAP_BLOCK_IDS } from '../../world/blocks/Block';
+import { AIR, isPlant, SHIELD_CALAMUS, TRAP_BLOCK_IDS } from '../../world/blocks/Block';
 import { SEASON_FOOD, TRAP } from '../../config';
 import { BlockHit } from '../../interact/BlockPicker';
 import { PlayerBody } from '../../player/motion/Physics';
@@ -29,8 +29,6 @@ export class TrapSystem {
   private traps = new Map<string, { x: number; y: number; z: number; t: number }>();
   /** 玩家被陷阱困住时锁住的落脚点 */
   private trapLock = { x: 0, z: 0, t: 0 };
-  private pouchT = 0;
-  private pouchWearT = 0; // 菖蒲香囊耐久磨损计时（戴着每秒磨 1 点）
 
   constructor(atlas: Atlas, private ctx: TrapCtx) {
     this.panel = new TrapPanel(atlas, (id) => this.placeTrap(id), () => { this.trapHit = null; });
@@ -117,36 +115,6 @@ export class TrapSystem {
     for (const [key, t] of this.traps) {
       t.t -= dt;
       if (t.t <= 0) { world.setBlock(t.x, t.y, t.z, AIR); this.traps.delete(key); }
-    }
-  }
-
-  /** 菖蒲香囊：戴着它时，自身方圆 4 格内的怪每 4 秒扣 1 血 */
-  pouchTick(dt: number, body: PlayerBody): void {
-    this.pouchWear(dt); // 香囊耐久：戴着就磨，跟光环扣不扣血无关
-    this.pouchT -= dt;
-    if (this.pouchT > 0) return;
-    this.pouchT = SEASON_FOOD.POUCH_EVERY;
-    if (this.ctx.inventory()?.armor[0]?.id !== POUCH_CALAMUS) return;
-    for (const z of this.ctx.mobs().zombies) {
-      if (z.dead) continue;
-      if (Math.hypot(z.x - body.x, z.z - body.z) > SEASON_FOOD.POUCH_RADIUS) continue;
-      z.hp = Math.max(0, z.hp - SEASON_FOOD.POUCH_DAMAGE);
-      if (z.hp <= 0) { z.dead = true; this.ctx.mobs().kill(z); }
-    }
-  }
-
-  /** 菖蒲香囊耐久（2026-10-29 设定：耐久 1000 秒）：戴着每秒磨 1 点，磨完就烂掉 */
-  private pouchWear(dt: number): void {
-    const armor = this.ctx.inventory()?.armor[0];
-    if (!armor || armor.id !== POUCH_CALAMUS) { this.pouchWearT = 0; return; }
-    this.pouchWearT += dt;
-    if (this.pouchWearT < 1) return;
-    this.pouchWearT -= 1;
-    armor.durability = (armor.durability ?? SEASON_FOOD.POUCH_DURABILITY) - 1;
-    if (armor.durability <= 0) {
-      this.ctx.inventory()!.armor[0] = null;
-      this.ctx.hud()?.showMessage('菖蒲香囊烂掉了！', 2.5);
-      this.ctx.hud()?.refreshHotbar(this.ctx.inventory()!, this.ctx.slot());
     }
   }
 

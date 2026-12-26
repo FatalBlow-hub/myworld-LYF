@@ -2,6 +2,7 @@
  *
  *  房间里的成员列表由服务端下发（cs.room），谁开赛也由服务端认定（只有房主能开）。 */
 
+import { panelTitle } from '../theme/panelTitle';
 import { CS } from '../../config';
 import type { CsRoomView } from '../../net/Protocol';
 
@@ -52,7 +53,7 @@ export class CsRoomPanel {
     title.textContent = room
       ? `CS 房间 ${room.code}（${room.mode === '3v3' ? '3V3' : '1V1'}）`
       : `CS 联机对战（开赛每人 ${CS.FEE} 岛币）`;
-    this.win.appendChild(title);
+    this.win.append(panelTitle(title, 'globe', () => this.close()));
 
     if (!room) {
       // 没进房间：建房两个按钮 + 房间号输入
@@ -96,7 +97,7 @@ export class CsRoomPanel {
 
       const need = room.mode === '3v3' ? 6 : 2;
       const tip = document.createElement('p');
-      tip.style.cssText = 'font-size:13px;color:#bbb;text-align:left;';
+      tip.style.cssText = 'font-size:13px;color:var(--muted);text-align:left;';
       tip.textContent = `房间号 ${room.code}，发给朋友就能一起打（还差 ${Math.max(0, need - room.members.length)} 人，房主点开赛）`;
       this.win.appendChild(tip);
 

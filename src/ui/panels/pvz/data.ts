@@ -99,7 +99,7 @@ export const PLANTS: Record<PlantKind, PlantDef> = {
   lsun:     { cn: '向日葵',     cost: 50,  hp: 6,   cd: 5,  color: '#f0c53a' },
   lpea:     { cn: '铁豆射手',   cost: 125, hp: 6,   cd: 5,  color: '#8a9ab8' }, // 子弹伤害2.5倍
   tnut:     { cn: '铁质坚果',   cost: 75,  hp: 160, cd: 12, color: '#6a7a9a' }, // 2倍坚果血；大招→金甲10倍
-  cactus:   { cn: '仙人掌刺滚球', cost: 100, hp: 6,  cd: 10, color: '#3a9a4a' }, // 滚动刺球 1.5倍伤 冷却10秒
+  cactus:   { cn: '仙人掌刺滚球', cost: 100, hp: 6,  cd: 10, color: '#3a9a4a' }, // 落地即滚，冷却 10 秒
   sponge:   { cn: '吸水海绵',   cost: 25,  hp: 6,   cd: 14, color: '#e8c85a' }, // 只种水潭：填平水面(用完即消失)
   epopper:  { cn: '电能豆射手', cost: 150, hp: 6,   cd: 5,  color: '#4ab8e8' }, // 电豌豆麻痹0.5秒；1/3概率击退0.5格
   espike:   { cn: '电地刺',     cost: 165, hp: 999, cd: 5,  color: '#5a8ab8' }, // 地刺3倍伤害（2026-12-13 用户定：阳光 100 → 165）
@@ -419,9 +419,9 @@ export const TRAIN_WARN = 3;         // 火车来前几秒亮红灯预警
 export const TRAIN_SPEED = 1.5;      // 火车每秒走几格（纵向穿过轨道列）
 export const LPEA_DMG = 2.5;         // 铁豆射手子弹伤害
 export const TNUT_HP_MUL = 2, TNUT_GOLD_HP = 800; // 铁质坚果2倍血；大招金甲=普通坚果10倍(80*10)
-export const CACTUS_DMG = 1.5, CACTUS_EVERY = 10, CACTUS_VX = 7, CACTUS_DWELL = 0.2; // 刺滚球
+export const CACTUS_DMG = 2, CACTUS_EVERY = 0.5, CACTUS_RANGE = 0.5; // 各只僵尸连续接触满半秒扣血，距离按格
 export const EPOPPA_STUN = 0.5;      // 电能豆麻痹秒数
-export const KNOCK_MAX_X = COLS - 0.5; // 击退最多把僵尸退到草坪右缘（再往外就出屏了；屏幕外走进来的僵尸不受影响）
+export const KNOCK_MAX_X = COLS - 0.5; // 进场、击退、电豆和停步攻击共用草坪右边界
 export const EPOPPA_KNOCK_CHANCE = 1 / 3; // 电能豆命中后击退的概率（2026-12-06 用户定）
 export const EPOPPA_KNOCK_DIST = 0.5;      // 击退距离：把僵尸往后（背离家门，往右）推 0.5 格
 export const ESPIKE_DPS_MUL = 3;     // 电地刺伤害倍数
@@ -446,7 +446,6 @@ export const XIAN_FROM = 61;         // LEVELS 下标 61 起是西安关卡（�
 export const XIAN_REMAP: Partial<Record<ZKind, ZKind>> = { basic: 'terro', cone: 'terro', bike: 'camel', balloon: 'terro' }; // 西安换皮：路障/自行车/气球都没有（气球→普通兵马俑）
 export const KNEEL_RANGE = [1.2, 3.4] as const;  // 跪射兵马俑停在离植物这个距离开火
 export const KNEEL_EVERY = 1.1, KNEEL_DMG = 4;  // 跪射间隔/每发伤害
-export const KNEEL_MAX_X = COLS - 0.5; // 跪射兵马俑走上草坪（x 不超过它）才会停下跪射：草坪右边是刷怪区，停在那儿就是看不见、子弹也够不着的隐形僵尸（2026-12-06 用户报障）
 // 生菜效果（2026-12-06 用户定）：两种生菜种在地上、僵尸碰到才冻；冰冻 10 秒，金冻一律 20 秒（金冻生菜、闪耀菇都是）
 export const LETTUCE_FREEZE = 10, GOLD_FREEZE = 20, SHINE_FREEZE = 20, GOLD_DMG = 4; // 冰冻生菜碰到冻几秒 / 金冻生菜 / 闪耀菇全场金冻 / 金冻生菜附带的伤害
 /** 西安版已解锁植物 */

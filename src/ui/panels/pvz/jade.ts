@@ -5,13 +5,13 @@
  *  三张助力卡（cards.ts）、被药水冻住的植物这一秒不攻击（plants.ts 开头）。
  *  这里管：开挖器产翡翠之石、翡翠射手开火、旋风萝卜放旋风、药水法师施法、矿车铺轨道。 */
 
-import { COLS, PLANTS, ZOMBIES, KNOCK_MAX_X } from './data';
+import { COLS, PLANTS, ZOMBIES } from './data';
 import {
   JADE_EXC_EVERY, JADE_EXC_VALUE, JADE_SHOOT_EVERY, JADE_WHIRL_EVERY, JADE_WHIRL_SPEED, JADE_WHIRL_PUSH, JADE_WHIRL_DMG,
   JADE_POTION_EVERY, JADE_POTION_FREEZE, JADE_POTION_FLY,
 } from './jade-data';
 import type { PvzSim, Plant, Zombie } from './engine';
-import { isBossKind } from './boss';
+import { pushBack } from './knockback';
 
 const SPIKE_KINDS = new Set(['spike', 'venomspike', 'icespike', 'espike', 'wspike']);
 
@@ -74,7 +74,7 @@ function tickWhirls(sim: PvzSim, dt: number): void {
     if (!hit) continue;
     if (ZOMBIES[hit.kind].flying) sim.popBalloon(hit);
     else {
-      if (!isBossKind(hit.kind)) hit.x += Math.min(JADE_WHIRL_PUSH, Math.max(0, KNOCK_MAX_X - hit.x));
+      pushBack(hit, JADE_WHIRL_PUSH);
       sim.hurt(hit, JADE_WHIRL_DMG);
     }
     w.gone = true;

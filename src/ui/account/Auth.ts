@@ -1,6 +1,7 @@
 /** 登录/注册界面 — 双页签（登录 / 注册），注册带确认密码与可见切换
  *  连上后端时，进游戏前先过这道门；注册成功直接带着 Cookie 进账号流程 */
 
+import { Home } from '../theme/Home';
 /** 问服务器"我是谁"：
  *  返回 'off' = 后端没在跑（本地模式，用老的本地存档菜单）；
  *  { name: 'xxx' } = 已登录；{ name: null } = 后端在但没登录，该弹登录框了
@@ -37,36 +38,37 @@ export interface AuthActions {
 type AuthTab = 'login' | 'register';
 
 export class Auth {
-  private el: HTMLDivElement;
+  private el: HTMLElement;
 
   constructor(actions: AuthActions) {
-    this.el = document.createElement('div');
-    this.el.className = 'overlay auth';
+    const home = new Home(true);
+    this.el = home.content;
+    this.el.classList.add('login-card');
     // 游客游玩开关（GUEST_PLAY，默认关）关掉时，「不登录」入口整个不渲染——后端在跑就必须登录/注册
     const guestLink = actions.onLocal
-      ? '<div class="auth-link" data-local>不登录，玩本地存档</div>'
+      ? '<button type="button" class="auth-link" data-local>不登录，玩本地存档</button>'
       : '';
     this.el.innerHTML = `
-      <h1>方块世界</h1>
+
       <div class="auth-tabs">
         <button type="button" data-tab="login" class="on">登录</button>
         <button type="button" data-tab="register">注册</button>
       </div>
       <div class="auth-fields">
         <div class="auth-field">
-          <input data-name type="text" placeholder="名字（2~16位）" maxlength="16" autocomplete="username" />
+          <input data-name type="text" aria-label="玩家名字" placeholder="名字（2~16位）" maxlength="16" autocomplete="username" />
         </div>
         <div class="auth-field">
-          <input data-pass type="password" placeholder="密码（至少4位）" maxlength="64" autocomplete="current-password" />
-          <button type="button" class="eye" data-eye="pass" title="显示 / 隐藏密码">👁</button>
+          <input data-pass type="password" aria-label="密码" placeholder="密码（至少4位）" maxlength="64" autocomplete="current-password" />
+          <button type="button" class="eye" data-eye="pass" title="显示 / 隐藏密码">显示</button>
         </div>
         <div class="auth-field" data-confirm style="display:none">
-          <input data-pass2 type="password" placeholder="再输一次密码" maxlength="64" autocomplete="new-password" />
-          <button type="button" class="eye" data-eye="pass2" title="显示 / 隐藏密码">👁</button>
+          <input data-pass2 type="password" aria-label="确认密码" placeholder="再输一次密码" maxlength="64" autocomplete="new-password" />
+          <button type="button" class="eye" data-eye="pass2" title="显示 / 隐藏密码">显示</button>
         </div>
       </div>
-      <div class="auth-error"></div>
-      <button type="button" data-submit>登录</button>
+      <div class="auth-error" role="alert"></div>
+      <button type="button" class="block green" data-submit>登录</button>
       <div class="auth-tip" data-tip>还没有账号？点上面的「注册」</div>
       ${guestLink}
     `;
@@ -92,7 +94,7 @@ export class Auth {
       tipEl.textContent = tab === 'register' ? '已有账号？点上面的「登录」' : '还没有账号？点上面的「注册」';
       pass2In.value = '';
       errEl.textContent = '';
-      nameIn.focus();
+      nameIn.focus({ preventScroll: true });
     };
     this.el.querySelectorAll('button[data-tab]').forEach((b) => {
       b.addEventListener('click', () => switchTab((b as HTMLElement).dataset.tab as AuthTab));
@@ -103,12 +105,14 @@ export class Auth {
       b.addEventListener('click', () => {
         const input = this.el.querySelector(`input[data-${(b as HTMLElement).dataset.eye}]`) as HTMLInputElement;
         input.type = input.type === 'password' ? 'text' : 'password';
+        b.textContent = input.type === 'password' ? '显示' : '隐藏';
         input.focus();
       });
     });
 
     const submit = async (): Promise<void> => {
       errEl.textContent = '';
+      if (submitBtn.disabled) return;
       const name = nameIn.value.trim();
       const password = passIn.value;
       const tab = curTab();
@@ -118,6 +122,7 @@ export class Auth {
         if (password !== pass2In.value) { errEl.textContent = '两次输入的密码不一样'; pass2In.value = ''; pass2In.focus(); return; }
       }
       try {
+        submitBtn.disabled = true;
         const r = await fetch(`/api/auth/${tab === 'register' ? 'register' : 'login'}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -128,7 +133,7 @@ export class Auth {
         actions.onDone();
       } catch {
         errEl.textContent = '连不上服务器，再试一次';
-      }
+      } finally { submitBtn.disabled = false; }
     };
     submitBtn.addEventListener('click', () => void submit());
     // 回车：账号框 → 密码框 →（注册态）确认框 /（登录态）直接提交
@@ -140,11 +145,10 @@ export class Auth {
     pass2In.addEventListener('keydown', (e) => { if (e.key === 'Enter') void submit(); });
     if (actions.onLocal) {
       this.el.querySelector('[data-local]')!.addEventListener('click', () => {
-        this.el.remove();
+        home.destroy();
         actions.onLocal!();
       });
     }
-    document.body.appendChild(this.el);
-    nameIn.focus();
+    if (!document.documentElement.classList.contains('is-mobile')) nameIn.focus({ preventScroll: true });
   }
 }

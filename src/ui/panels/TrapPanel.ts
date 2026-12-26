@@ -1,7 +1,9 @@
+import { itemIcon } from '../hud/itemIcon';
 /** 柳条陷阱伪装选择 — 手持陷阱按 L 弹出来，挑一种伪装后立刻放下
  *
  *  五个选项的图标直接用原版方块的贴图，放下去以后外观和真方块完全一致。 */
 
+import { panelTitle } from '../theme/panelTitle';
 import { BLOCKS } from '../../world/blocks/Block';
 import { TRAP_FORMS } from '../../world/blocks/newgear';
 import { Atlas } from '../../render/textures/Textures';
@@ -30,16 +32,16 @@ export class TrapPanel {
     const title = document.createElement('p');
     title.className = 'inv-sub';
     title.textContent = '柳条陷阱伪装成什么？';
-    this.win.appendChild(title);
+    this.win.append(panelTitle(title, 'cube', () => { this.close(); this.onCancel(); }));
 
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:12px;justify-content:center;padding:8px 0;';
+    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;justify-content:center;padding:8px 0;';
     for (const form of TRAP_FORMS) {
       const btn = document.createElement('button');
       btn.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:4px;'
         + 'padding:6px 8px;border-radius:8px;border:1px solid #888;background:#2f2f36;color:#fff;cursor:pointer;';
       const img = document.createElement('img');
-      img.src = this.atlas.iconFor(form.id);
+      img.src = itemIcon(this.atlas,form.id);
       img.style.cssText = 'width:36px;height:36px;image-rendering:pixelated;';
       btn.appendChild(img);
       const label = document.createElement('span');

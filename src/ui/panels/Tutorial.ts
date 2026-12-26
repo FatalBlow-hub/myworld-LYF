@@ -16,13 +16,13 @@ interface Step { id: TutorialStep; text: () => string }
 
 /** 必会：新档落地就能做的一串（文字跟着当前键表走，改过键显示新键） */
 const MUST: Step[] = [
-  { id: 'move', text: () => isMobile() ? '推着左下摇杆走几步' : `按 ${bindingLabel('forward')}${bindingLabel('strafeLeft')}${bindingLabel('back')}${bindingLabel('strafeRight')} 走几步` },
+  { id: 'move', text: () => isMobile() ? '推动摇杆走几步' : `按 ${bindingLabel('forward')}${bindingLabel('strafeLeft')}${bindingLabel('back')}${bindingLabel('strafeRight')} 走几步` },
   { id: 'look', text: () => isMobile() ? '在屏幕空白处拖动，看看四周' : '点一下画面锁住鼠标，动动鼠标看四周' },
   { id: 'dig', text: () => isMobile() ? '指着方块按住「挖」，挖掉一个' : `指着方块按住 ${bindingLabel('mine')}，挖掉一个` },
   { id: 'place', text: () => isMobile() ? '按「放」把挖到的方块放出来' : `按 ${bindingLabel('place')} 把挖到的方块放出来` },
-  { id: 'inventory', text: () => isMobile() ? '按「包」打开背包看看' : `按 ${bindingLabel('inventory')} 打开背包看看` },
-  { id: 'book', text: () => isMobile() ? '按「书」翻翻制作方法' : `按 ${bindingLabel('book')} 翻翻制作方法` },
-  { id: 'save', text: () => isMobile() ? '按「存」手动存个档' : `按 ${bindingLabel('save')} 手动存个档` },
+  { id: 'inventory', text: () => isMobile() ? '点快捷栏上方的「包」' : `按 ${bindingLabel('inventory')} 打开背包看看` },
+  { id: 'book', text: () => isMobile() ? '点顶排的「书」，看看制作方法' : `按 ${bindingLabel('book')} 翻翻制作方法` },
+  { id: 'save', text: () => isMobile() ? '点顶排的「存」保存进度' : `按 ${bindingLabel('save')} 手动存个档` },
 ];
 
 /** 进阶：手里得先有吃的/门/床才做得了，不着急 */
@@ -50,9 +50,6 @@ export class Tutorial {
   /** 打钩庆祝中：庆祝期间不刷新任务文字，免得 ✅ 一闪就换 */
   private cheering = false;
   private mustCheered = false;
-  /** 呼吸光圈动画：收横幅时要手动停，不然无限动画吊着元素不放 */
-  private glow: Animation | null = null;
-
   get active(): boolean { return this.el !== null; }
 
   /** 开局挂上横幅；body 用来认"走没走、转没转" */
@@ -67,54 +64,29 @@ export class Tutorial {
     this.lastPitch = body.pitch;
 
     this.el = document.createElement('div');
-    Object.assign(this.el.style, {
-      position: 'fixed', zIndex: '40', left: '50%', transform: 'translateX(-50%)',
-      top: isMobile() ? '56px' : '14px',
-      minWidth: '300px', maxWidth: isMobile() ? '88vw' : '460px',
-      background: 'rgba(20,22,30,0.88)', border: '1px solid #8ec07c',
-      borderRadius: '12px', padding: '10px 16px', textAlign: 'center',
-      color: '#f2f4f8', fontSize: '15px',
-    } as Partial<CSSStyleDeclaration>);
-    // 呼吸光圈：提醒"这儿有任务要做"，不影响布局
-    this.glow = this.el.animate(
-      [{ boxShadow: '0 0 0 rgba(142,192,124,0)' }, { boxShadow: '0 0 18px rgba(142,192,124,0.55)' }],
-      { duration: 1400, iterations: Infinity, direction: 'alternate' },
-    );
-
+    this.el.className = 'tutorial glass';
     const head = document.createElement('div');
-    Object.assign(head.style, {
-      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      fontSize: '12px', opacity: '0.85', marginBottom: '2px',
-    });
     this.badgeEl = document.createElement('span');
     const title = document.createElement('span');
-    title.textContent = '📒 新手任务';
+    title.textContent = '新手任务';
     this.progEl = document.createElement('span');
     head.append(this.badgeEl, title, this.progEl);
     this.el.appendChild(head);
 
     this.taskEl = document.createElement('div');
-    Object.assign(this.taskEl.style, { fontSize: '16px', fontWeight: '700', lineHeight: '1.5' });
     this.el.appendChild(this.taskEl);
 
     const skip = document.createElement('button');
     skip.textContent = '跳过教程';
-    Object.assign(skip.style, {
-      marginTop: '4px', padding: '2px 10px', border: 'none', borderRadius: '6px', fontSize: '11px',
-      background: 'transparent', color: '#f2f4f8', cursor: 'pointer', opacity: '0.55',
-      textDecoration: 'underline',
-    } as Partial<CSSStyleDeclaration>);
     skip.addEventListener('click', () => this.stop());
     this.el.appendChild(skip);
 
-    document.body.appendChild(this.el);
+    document.getElementById('readouts')!.appendChild(this.el);
     this.refresh();
   }
 
   /** 收横幅；记「看过了」（start 里重建时不记） */
   stop(markSeen = true): void {
-    this.glow?.cancel();
-    this.glow = null;
     this.el?.remove();
     this.el = null;
     if (markSeen) setSettings({ tutorialDone: true });
@@ -123,8 +95,9 @@ export class Tutorial {
   /** 游戏事件进来打钩（挖/放/吃/门/睡/背包/书/存档从事件来） */
   mark(id: TutorialStep): void {
     if (!this.el || this.done.has(id)) return;
+    const current = this.nextStep()?.id;
     this.done.add(id);
-    if (id === this.nextStep()?.id) this.cheer('✅ 完成！');
+    if (id === current) this.cheer('✅ 完成！');
     this.refresh();
   }
 

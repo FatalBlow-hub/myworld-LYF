@@ -64,6 +64,7 @@ export const TOUCH = {
 
 export const HEALTH = {
   MAX_HP: 20,            // 满血 = 10 颗心 × 2
+  HP_PER_HEART: 2,       // 1 点血占半颗心
   OXYGEN_MAX: 15,        // 水下憋气秒数
   DROWN_INTERVAL: 1,     // 缺氧后每隔几秒扣一次血
   DROWN_DAMAGE: 2,       // 每次溺水扣血（1 颗心）
@@ -74,6 +75,22 @@ export const HEALTH = {
   REGEN_HP: 1,           // 每次回多少血
 };
 
+/** 本岛与灵魂虚空的生存节奏。挑战、竞技场和联机对战仍用 HEALTH。 */
+export const SURVIVAL = {
+  HIT_GUARD: 0.5,         // 实际掉血后，只拦后续怪物伤害
+  RESPAWN_GUARD: 6,
+  SPAWN_RADIUS: 3,        // 原落点危险时检查周围三格
+  SPAWN_HEIGHTS: [0, 1, -1, 2, -2],
+  RECOVERY_DELAY: 10,     // 连续安全 10 秒后回第一点
+  RECOVERY_EVERY: 6,      // 之后每 6 秒回 1 点
+  FALL_SAFE: 4,
+  FALL_DAMAGE: 1.5,
+  LOW_HP: 4,              // 2 颗心（含）及以下才启用野外自动回血和低血量提醒
+  LOW_OXYGEN: 5,
+};
+
+/** 近战按早了可缓冲一次，单位秒。 */
+export const MELEE_BUFFER = 0.13;
 
 /** 盔甲（用户 2026-12-19 定）：铁盔甲 / 金盔甲 / 无尽盔甲，穿在装备栏里；僵尸这些怪物打玩家时先打在盔甲上，
  *  盔甲的血（记在物品的耐久上）扣完了盔甲就碎。哪些东西是盔甲、各有多少血见 world/blocks/armor.ts 的 ARMOR_HP */
@@ -144,6 +161,7 @@ export const KEYS = {
   pause: ['Escape'],
   save: ['Digit1', 'Numpad1'], // 手动存档
   respawn: ['Digit3', 'Numpad3'], // 回城：瞬移回重生点（不掉血不死）
+  guide: ['KeyG'], // 查看地图、徽章和拾取记录
   book: ['Digit7', 'Numpad7'], // 打开制作方法收集册（DIY 手册学过的方法都在这）
   quit: ['KeyQ'], // 暂停时按它存档回菜单（原 0 键让给聊天了，暂停菜单里也有按钮）
   hall: ['KeyH'], // 在自己的岛与大厅之间来回切换

@@ -1,3 +1,5 @@
+import { DETAIL, detailAtlas, variants } from './Valley';
+import { STARLIT_SURFACES, tintAtlas } from './StarlitSurfaces';
 /** 程序化纹理 — 用 Canvas 手绘 16×16 像素贴图，拼成一张图集，不下载任何图片 */
 
 import * as THREE from 'three';
@@ -31,10 +33,11 @@ import { TECH_PAINTERS, TECH_TILE_NAMES } from './TechTextures';
 import { TEA_PAINTERS, TEA_TILE_NAMES } from './TeaTextures';
 import { ARMOR_PAINTERS, ARMOR_TILE_NAMES } from './ArmorTextures';
 import { WIND_PAINTERS, WIND_TILE_NAMES } from './WindTextures';
+import { BERRY_PAINTERS, BERRY_TILE_NAMES } from './BerryTextures';
 import { Painter, TILE, fill, shade, speckle } from './TextureUtils';
 export type { Painter } from './TextureUtils';
 
-const COLS = 4;
+const COLS = 24;
 
 /** 图集里所有贴图的名字，顺序决定它在图集里的格子位置 */
 const TILE_NAMES = [
@@ -64,7 +67,7 @@ const TILE_NAMES = [
   'ladder', 'vine_ladder', 'fountain_stone', 'fountain_icon',
   // —— 水稻四阶段 + 稻粒 + 水草 + 水桶 ——
   'rice_seed', 'rice_sprout', 'rice_green', 'rice_mature', 'rice_grain',
-  'carrot_seed', 'carrot_sprout', 'carrot_green', 'carrot_mature', 'carrot', 'white_radish',
+  'carrot_seed', 'carrot_sprout', 'carrot_green', 'carrot_mature', 'carrot',
   'feather_white', 'feather_gray', 'feather_green', 'feather_blue', 'feather_yellow', 'feather_black',
   'coal_chunk', 'coal_bar', 'coal', 'coal_dust',
   ...Object.keys(FIRE_PAINTERS),
@@ -140,6 +143,8 @@ const TILE_NAMES = [
   ...ARMOR_TILE_NAMES,
   // —— 风怪一族（沙球/雪球 + 两本专属手册的图标）——
   ...WIND_TILE_NAMES,
+  // —— 流浪商人这一批（草莓/蓝莓的籽、三个生长阶段、果实 + 盲盒）——
+  ...BERRY_TILE_NAMES, ...variants,
 ];
 
 const PAINTERS: Record<string, Painter> = { ...BASE_PAINTERS };
@@ -463,7 +468,7 @@ PAINTERS.soul_portal = (c, x, y) => {
 };
 
 // 庄稼/羽毛/煤贴图拆出去了（CropTextures / BirdTextures / CoalTextures），合并进大表
-Object.assign(PAINTERS, CROP_PAINTERS, FEATHER_PAINTERS, COAL_PAINTERS, LAMP_PAINTERS, FIRE_PAINTERS, GOLDEN_PAINTERS, BAG_PAINTERS, BAMBOO_PAINTERS, ISLAND_PAINTERS, SHOP_PAINTERS, FISH_PAINTERS, MUSHROOM_PAINTERS, BLACKMARKET_PAINTERS, SWORD_PAINTERS, SEASON_LEAF_PAINTERS, WILLOW_PAINTERS, ARENA_PAINTERS, SEASON_FOOD_PAINTERS, CS_PAINTERS, COOKING_PAINTERS, ROPE_PAINTERS, GEAR_PAINTERS, TECH_PAINTERS, TEA_PAINTERS, ARMOR_PAINTERS, WIND_PAINTERS);
+Object.assign(PAINTERS, CROP_PAINTERS, FEATHER_PAINTERS, COAL_PAINTERS, LAMP_PAINTERS, FIRE_PAINTERS, GOLDEN_PAINTERS, BAG_PAINTERS, BAMBOO_PAINTERS, ISLAND_PAINTERS, SHOP_PAINTERS, FISH_PAINTERS, MUSHROOM_PAINTERS, BLACKMARKET_PAINTERS, SWORD_PAINTERS, SEASON_LEAF_PAINTERS, WILLOW_PAINTERS, ARENA_PAINTERS, SEASON_FOOD_PAINTERS, CS_PAINTERS, COOKING_PAINTERS, ROPE_PAINTERS, GEAR_PAINTERS, TECH_PAINTERS, TEA_PAINTERS, ARMOR_PAINTERS, WIND_PAINTERS, BERRY_PAINTERS, STARLIT_SURFACES);
 
 export interface Atlas {
   texture: THREE.CanvasTexture;
@@ -486,18 +491,21 @@ export function createAtlas(): Atlas {
   TILE_NAMES.forEach((name, i) => {
     const ox = (i % COLS) * TILE;
     const oy = Math.floor(i / COLS) * TILE;
-    const painter = PAINTERS[name];
+    const painter = PAINTERS[name.split('~')[0]];
     if (typeof painter === 'function') painter(ctx, ox, oy);
     else console.warn('[贴图] 图集里缺少 painter：', name);
   });
 
-  const texture = new THREE.CanvasTexture(canvas);
+  tintAtlas(ctx);
+  const detailed=detailAtlas(canvas,TILE_NAMES,COLS);
+  const texture = new THREE.CanvasTexture(detailed);
+  const indices=new Map(TILE_NAMES.map((name,i)=>[name,i]));
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
   texture.colorSpace = THREE.SRGBColorSpace;
 
   const uv = (name: string): [number, number, number, number] => {
-    const i = TILE_NAMES.indexOf(name);
+    const i = indices.get(name) ?? 0;
     const col = i % COLS;
     const row = Math.floor(i / COLS);
     const u0 = (col * TILE) / canvas.width;
@@ -527,7 +535,9 @@ export function createAtlas(): Atlas {
       cctx.fillRect(0, 0, TILE, TILE);
       return c;
     }
-    painter(cctx, 0, 0);
+    const index=TILE_NAMES.indexOf(name);
+    if(index<0)painter(cctx,0,0);
+    else cctx.drawImage(detailed,index%COLS*DETAIL, Math.floor(index/COLS)*DETAIL, DETAIL,DETAIL,0,0,TILE,TILE);
     return c;
   };
 

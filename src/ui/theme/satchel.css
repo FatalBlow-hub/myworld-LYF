@@ -1,0 +1,154 @@
+/* 宽度由可用视口确定，外框和格位随面板等比例变化；腰包加行时在窗内滚动。 */
+.pack-frame{position:relative;min-width:0}
+.pack-frame:has(.satchel){margin-top:1.7vmin}
+.pack-frame:has(.satchel):before{
+ content:'';position:absolute;top:0;left:50%;transform:translate(-50%,-55%);width:18.5%;aspect-ratio:3;
+ background:url('../../render/art/wings.png?inline') center/contain no-repeat;image-rendering:pixelated;z-index:8;pointer-events:none;filter:drop-shadow(0 3px #20162d77)
+}
+.inv-window.satchel{
+ container-type:inline-size;width:min(91vw,160dvh,1330px);max-height:88dvh;
+ box-shadow:inset 0 0 0 3px var(--bevel),0 -2px #fff0ac,0 0 0 5px #ffca66,0 0 0 9px #131226,0 10px 0 5px #13122ac7,0 18px 44px 6px #0a082199
+}
+.satchel .bag-title{
+ display:flex;gap:1.15cqw;height:7.2cqw;padding:.8cqw 2.05cqw;
+ font-size:1.7cqw;line-height:1;z-index:6
+}
+.satchel .bag-title>svg{width:4.75cqw;filter:drop-shadow(0 3px #251b3955)}
+.satchel .bag-title h2{font-size:2.65cqw;white-space:nowrap}
+.bag-used,.bag-money{
+ display:flex;align-items:center;justify-content:center;gap:.6cqw;
+ padding:0 1.25cqw;height:3.45cqw;background:#080c244f;box-shadow:inset 0 2px 2px #08091d69,0 2px 0 #ffffff30;
+ border-radius:.55cqw;font:bold 1.72cqw Arial,sans-serif;color:#ffdf8b;white-space:nowrap
+}
+.bag-money{margin-left:auto;font-size:1.9cqw}
+.bag-money svg{width:2.9cqw}
+.satchel .bag-title .skin-toggle,.satchel .bag-title .split-one,.satchel .bag-title .sky-close{
+ height:4.25cqw;min-height:0;margin-left:0;border-radius:.5cqw;font-size:1.65cqw;padding-inline:1.13cqw
+}
+.satchel .bag-title .sky-close{width:4.25cqw;padding:0}
+.satchel .bag-main{
+ --gap:.69cqw;--cell:6.45cqw;
+ display:grid;grid-template-columns:calc(9 * var(--cell) + 8 * var(--gap)) minmax(0,1fr);
+ padding:2.05cqw 1.95cqw 1cqw;gap:1.2cqw 2.25cqw;font-size:1.7cqw;line-height:1.25
+}
+.satchel .bag-pack{gap:0;min-width:0}
+.bag-filters,.satchel .bag-caption,.bag-caption>div{display:flex;align-items:center;justify-content:space-between;gap:.7cqw}
+.bag-filters{margin-bottom:1.7cqw}
+.bag-filters button{flex:1;min-width:0;height:4.1cqw;font-size:1.76cqw}
+.bag-filters button:last-child{margin-left:1.9cqw;font-size:1.52cqw;flex:1.19}
+[data-skin=wood] .bag-filters button img{filter:brightness(.4) sepia(1)}
+.bag-control[aria-pressed=true],.bag-primary{
+ color:#4d261a;text-shadow:0 2px #ffe89f;border-color:#38212a;background:var(--gold);box-shadow:var(--buttonGold)
+}
+[data-skin=wood] .bag-control[aria-pressed=true]{background:linear-gradient(#844528,#5c2e25);color:#ffe4a0;text-shadow:0 2px #422431;box-shadow:var(--carve)}
+.satchel .bag-caption{height:6.35cqw;font-size:1.8cqw;color:var(--headline);justify-content:flex-start;white-space:nowrap}
+.satchel .bag-caption:before,.item-scene i{
+ content:'';width:1.7cqw;height:2.12cqw;background:currentColor;clip-path:polygon(50% 0,64% 37%,100% 50%,64% 63%,50% 100%,36% 63%,0 50%,36% 37%)
+}
+.satchel .bag-caption:after{content:'';flex:1;height:2px;background:var(--brass);opacity:.8}
+.bag-caption>div{order:1}
+.bag-caption .bag-control{font-size:1.52cqw;height:3.98cqw;padding-inline:1.1cqw}
+.bag-control svg{width:1.55em}
+.satchel .hotbar .slotbox:not(.sel){box-shadow:inset 0 0 0 2px var(--bevel),0 3px #13132a55}
+.satchel .waistbag{justify-content:start;--cell:5.2cqw}
+.satchel .slotbox{border-width:clamp(1px,.26cqw,3px);border-radius:.58cqw}
+.satchel .slotbox.faded img,.satchel .slotbox.faded b{opacity:.22;filter:saturate(.15)}
+.satchel .slotbox.faded:hover img{opacity:.75}
+.satchel .bag-side{min-width:0}
+.satchel .bag-status{grid-column:1/-1;font-size:clamp(12px,1.27cqw,18px);color:var(--muted);line-height:1.45}
+.item-display,.satchel .bag-equipment,.satchel .bag-manual{
+ display:flex;flex-direction:column;height:39.5cqw;flex:none;min-height:0;border:.28cqw solid var(--ink);background:var(--inset);color:var(--paper);
+ border-radius:.67cqw;box-shadow:0 3px var(--bevel),inset 0 0 0 2px var(--brass);overflow:hidden
+}
+.item-scene{flex:none;height:16.6cqw;position:relative;display:grid;place-items:center;image-rendering:pixelated;
+ background:radial-gradient(ellipse at 50% 56%,#d7fefc91,#64dbff3d 40%,transparent 70%),var(--stars) center/cover;
+ border-bottom:3px solid var(--brass)}
+.item-scene img{height:13cqw;width:13cqw;object-fit:contain;filter:drop-shadow(0 .48cqw #13103952) drop-shadow(0 0 .75cqw #80f8ff55);image-rendering:pixelated}
+.item-scene small{position:absolute;top:.65cqw;left:.65cqw;background:#121832d6;color:#8affdc;border-radius:4px;font-size:1.22cqw;padding:.25em .55em}
+.item-scene i{position:absolute;top:30%;left:19%;color:#fff9bf}
+.item-scene i:last-of-type{top:58%;left:75%;scale:1.2}
+.motion .item-scene i{animation:gleam 3s steps(6) infinite}
+.motion .item-scene i:last-of-type{animation-delay:-1.55s}
+.motion .item-scene img{animation:drift-item 4s steps(5,end) infinite}
+@keyframes drift-item{0%,100%{translate:0 .28cqw}50%{translate:0 -.33cqw}}
+.item-info{flex:1;display:flex;flex-direction:column;padding:1.35cqw 1.85cqw 1.65cqw;min-width:0}
+.item-info h3{display:flex;align-items:center;text-align:center;justify-content:center;gap:.65em;color:var(--headline);font-size:2.2cqw;font-weight:900;line-height:1.25}
+.item-info h3:before,.item-info h3:after{content:'';flex:1;border-right:.38cqw solid var(--brass);height:.57cqw;background:linear-gradient(90deg,transparent,var(--brass)) center/100% 2px no-repeat}
+.item-info h3:after{transform:scaleX(-1)}
+.item-info p{color:var(--muted);font-size:1.48cqw;margin:.6cqw 0 .85cqw;text-align:center}
+.item-info>div{display:flex;justify-content:space-between;font-size:1.56cqw;line-height:1.8;color:var(--muted)}
+.item-info b{color:var(--paper)}
+.item-info>div:first-of-type b{color:var(--gem)}
+.bag-primary{margin-top:auto;display:flex;align-items:center;justify-content:center;gap:.5em;min-height:4.65cqw;font-size:1.83cqw;
+ border:.25cqw solid #35202a;font-weight:900;border-radius:.55cqw}
+.bag-primary img{width:1.6em;height:1.6em;image-rendering:pixelated}
+.bag-primary:disabled{filter:grayscale(.7);opacity:.9}
+.satchel .bag-equipment,.satchel .bag-manual{background:var(--stars) center/cover;image-rendering:pixelated}
+.satchel .armor-col{--cell:5.65cqw;gap:.65cqw}
+.satchel .armor-col .slotbox:before{font-size:1.35cqw}
+.satchel .player-preview{width:16cqw!important;height:auto!important;aspect-ratio:1;image-rendering:auto}
+.satchel .avatar-swap{min-height:3.5cqw;font-size:1.4cqw}
+.satchel .bag-manual{--cell:5.9cqw}
+.satchel .craft-area{gap:1.1cqw}
+.satchel .craft-arrow{color:#fff2b7;text-shadow:0 2px #19182d;font-size:2cqw}
+.making .storage{display:none}
+.bag-recipes{display:grid;grid-template-columns:1fr 1fr;gap:1cqw;height:26.53cqw}
+.bag-recipe{display:flex;align-items:center;gap:1cqw;text-align:left;padding:1cqw 1.5cqw;border:3px solid var(--ink);border-radius:7px;background:var(--control);color:var(--paper);box-shadow:var(--carve);font-size:2cqw}
+.bag-recipe[aria-pressed=true]{border-color:#ffcf65;box-shadow:inset 0 0 0 2px #ffeba0,0 0 0 2px var(--ink)}
+.bag-recipe img{width:7.25cqw;image-rendering:pixelated}
+.bag-recipe small{display:flex;align-items:center;margin-top:.7cqw;gap:.4cqw}
+.bag-recipe small img{width:3cqw}
+@media (max-height:540px) and (orientation:landscape){
+ .inv-window.satchel{width:min(93vw,156dvh);max-height:90dvh}
+ .satchel .bag-main{padding-bottom:1.8cqw}
+ .satchel .bag-title button,.satchel .bag-title .skin-toggle,.satchel .bag-title .split-one,.satchel .bag-title .sky-close{height:5.2cqw;font-size:2cqw}
+ .satchel .bag-title .sky-close{width:5.2cqw}
+ .satchel .bag-caption button,.bag-filters button,.bag-filters button:last-child{font-size:1.92cqw;height:4.9cqw;padding:0 .72cqw}
+ .bag-filters{margin-bottom:.95cqw}
+ .satchel .bag-status{display:none}
+ .item-info>div,.item-info p{font-size:1.84cqw}
+ .bag-primary{min-height:5.1cqw;font-size:2cqw}
+ .item-info h3{font-size:2.24cqw}
+}
+@media (max-width:650px) and (orientation:portrait),(max-aspect-ratio:11/10){
+ .inv-window.satchel{width:min(91.6vw, 710px, 72dvh);max-height:91dvh}
+ .satchel .bag-main{display:flex;flex-direction:column;gap:3cqw;padding:3cqw;--gap:1cqw;--cell:calc(86cqw / 9);font-size:3.5cqw}
+ .satchel .bag-title{height:13.5cqw;gap:1.35cqw;padding:0 2cqw}
+ .satchel .bag-title .sky-close,.satchel .bag-title .skin-toggle,.satchel .bag-title .split-one{height:9cqw;min-height:0;font-size:3.3cqw;padding:0 1.55cqw}
+ .satchel .bag-title .sky-close{width:8.5cqw;padding:0}
+ .satchel .bag-title h2{font-size:4.35cqw;letter-spacing:0}
+ .satchel .bag-title>svg{width:7cqw}
+ .bag-money{display:none}
+ .bag-used{font-size:3.15cqw;margin-right:auto;height:6cqw}
+ .bag-filters{margin-bottom:3cqw;gap:1cqw}
+ .bag-filters button,.bag-filters button:last-child{height:9.2cqw;font-size:3.36cqw;margin:0;padding:0 .4cqw}
+ .bag-filters button:last-child{flex:1.52}
+ .bag-filters button img{width:1em;height:1em}
+ .satchel .bag-caption{height:12.35cqw;font-size:3.5cqw}
+ .satchel .bag-caption:before{width:3cqw;height:4cqw}
+ .bag-caption .bag-control{font-size:3.2cqw;height:8.85cqw;padding-inline:1.4cqw}
+ .making .bag-caption .bag-control{font-size:3cqw;padding-inline:.85cqw}
+ .satchel .slotbox{border-radius:1.25cqw;border-width:2px}
+ .satchel .bag-status{font-size:max(11px,3.1cqw)}
+ .satchel .waistbag{--cell:8.3cqw;justify-content:center}
+ .item-display{height:auto;min-height:41cqw;display:grid;grid-template-columns:40% 1fr;border:2px solid var(--ink);border-radius:1.65cqw}
+ .item-scene{height:100%;border:0;border-right:2px solid var(--brass)}
+ .item-scene img{width:26cqw;height:26cqw}
+ .item-scene small{font-size:3cqw}
+ .item-info{padding:2.4cqw 3cqw 3cqw}
+ .item-info h3{font-size:4.35cqw}
+ .item-info p{font-size:3.25cqw;margin:.8cqw 0}
+ .item-info>div{font-size:3.45cqw;line-height:1.7}
+ .bag-primary{font-size:3.84cqw;min-height:9.6cqw;border-width:2px;border-radius:1.2cqw}
+ .satchel .bag-equipment,.satchel .bag-manual{height:auto;min-height:43cqw;padding:2cqw;border-radius:1.5cqw}
+ .satchel .bag-manual{--cell:15cqw}
+ .satchel .armor-col{--cell:10.5cqw}
+ .satchel .armor-col .slotbox:before,.satchel .avatar-swap{font-size:3.1cqw}
+ .satchel .player-preview{width:36cqw!important}
+ .satchel .craft-arrow{font-size:5cqw}
+ .bag-recipes{height:42.9cqw;gap:1.8cqw}
+ .bag-recipe{font-size:3.6cqw}
+ .bag-recipe img{width:11cqw}
+ .bag-recipe small img{width:5cqw}
+}
+

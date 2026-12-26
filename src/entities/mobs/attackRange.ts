@@ -1,16 +1,20 @@
-/** 怪物的攻击范围 — 主世界里所有会打玩家的怪物共用一个盒子（用户 2026-12-19 定）
- *
- *  盒子：以怪物自己为中心，横向 MOB_ATTACK.WIDTH × MOB_ATTACK.DEPTH（宽 × 长），
- *  竖着从怪物自己的脚底往上 MOB_ATTACK.HEIGHT 这么高。
- *  目标（玩家）：横向看他的中心点在不在盒子里；竖着看他整个人（脚到头）和这 3 格有没有交叠。
- *  僵尸一族（Zombie.update）、苦力怕（点燃 + 炸到人）、河豚（扎人）都走这里，要改大小只动 config。 */
+/** 水平按目标中心点判定，竖直按玩家脚到头与攻击范围是否重叠判定。 */
+import { MOB_ATTACK, PLAYER, ZOMBIE } from '../../config';
 
-import { MOB_ATTACK, PLAYER } from '../../config';
-
-/** (mx,my,mz) = 怪物自己的位置（my 是脚底）；(tx,ty,tz) = 玩家的位置（ty 是脚底）。返回玩家在不在攻击范围里 */
-export function inMobAttackRange(mx: number, my: number, mz: number, tx: number, ty: number, tz: number): boolean {
-  return Math.abs(tx - mx) < MOB_ATTACK.WIDTH / 2
-    && Math.abs(tz - mz) < MOB_ATTACK.DEPTH / 2
-    && ty < my + MOB_ATTACK.HEIGHT   // 玩家的脚还在盒子顶下面
-    && ty + PLAYER.HEIGHT > my;      // 玩家的头还在盒子底上面（脚底以下的够不着：隔着地板挠不到下面的人）
+/** 只有僵尸近战传入朝向。苦力怕、河豚、老鼠和幽灵鬼保持原来的方形判定。 */
+export function inMobAttackRange(
+  mx: number, my: number, mz: number,
+  tx: number, ty: number, tz: number,
+  zombieYaw?: number,
+): boolean {
+  if (ty >= my + MOB_ATTACK.HEIGHT || ty + PLAYER.HEIGHT <= my) return false;
+  const dx = tx - mx, dz = tz - mz;
+  if (zombieYaw === undefined) {
+    return Math.abs(dx) < MOB_ATTACK.WIDTH / 2 && Math.abs(dz) < MOB_ATTACK.DEPTH / 2;
+  }
+  // 将目标位移投影到模型的左右轴与前后轴，斜着站时宽度也不变。
+  const sin = Math.sin(zombieYaw), cos = Math.cos(zombieYaw);
+  const side = dx * cos - dz * sin;
+  const depth = dx * sin + dz * cos;
+  return Math.abs(side) < MOB_ATTACK.WIDTH / 2 && Math.abs(depth) <= ZOMBIE.ATTACK_REACH;
 }

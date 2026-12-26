@@ -73,7 +73,7 @@ export class HallMenu {
 
     this.subEl = document.createElement('p');
     this.subEl.className = 'inv-sub';
-    Object.assign(this.subEl.style, { color: '#555', marginBottom: '6px' });
+    Object.assign(this.subEl.style, { color: 'var(--muted)', marginBottom: '6px' });
     this.subEl.textContent = '请选择你要前往的目的地：';
     this.mainBox.appendChild(this.subEl);
 
@@ -96,7 +96,7 @@ export class HallMenu {
 
     const fSub = document.createElement('p');
     fSub.className = 'inv-sub';
-    Object.assign(fSub.style, { color: '#555', marginBottom: '4px' });
+    Object.assign(fSub.style, { color: 'var(--muted)', marginBottom: '4px' });
     fSub.textContent = '点一个在线好友直接申请，或手动输入名字：';
     this.friendBox.appendChild(fSub);
 

@@ -37,10 +37,17 @@ const R_BOTTOM = 0.14;      // 贴地那一圈多粗
 const R_TOP = 0.52;         // 顶上那一圈多粗
 const CHIPS = 8;            // 卷在风里的碎块有几粒
 
-const mat = (c: number): THREE.MeshLambertMaterial => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+const paints = new Map<number, THREE.MeshLambertMaterial>();
+const mat = (c:number) => {
+  if (!paints.has(c)) paints.set(c, new THREE.MeshLambertMaterial({color:c,flatShading:true}));
+  return paints.get(c)!;
+};
+const cube = new THREE.BoxGeometry(1,1,1);
+const segments: THREE.CylinderGeometry[] = [];
 
 const box = (parent: THREE.Object3D, w: number, h: number, l: number, x: number, y: number, z: number, m: THREE.Material): THREE.Mesh => {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m);
+  const mesh = new THREE.Mesh(cube, m);
+  mesh.scale.set(w,h,l);
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
   parent.add(mesh);
@@ -57,7 +64,7 @@ export function buildWindMesh(group: THREE.Group, kind: ZombieKind): WindParts {
   const radius = (t: number): number => R_BOTTOM + (R_TOP - R_BOTTOM) * t ** 1.5;
   const bodyMats = look.body.map(mat);
   for (let i = 0; i < FUNNEL_SEGMENTS; i++) {
-    const seg = new THREE.Mesh(new THREE.CylinderGeometry(radius((i + 1) / FUNNEL_SEGMENTS), radius(i / FUNNEL_SEGMENTS), segH, 8), bodyMats[i % bodyMats.length]);
+    const seg = new THREE.Mesh(segments[i] ??= new THREE.CylinderGeometry(radius((i + 1) / FUNNEL_SEGMENTS), radius(i / FUNNEL_SEGMENTS), segH, 8), bodyMats[i % bodyMats.length]);
     seg.position.y = segH * (i + 0.5);
     seg.castShadow = true;
     funnel.add(seg);
@@ -72,13 +79,13 @@ export function buildWindMesh(group: THREE.Group, kind: ZombieKind): WindParts {
   }
   // 头：沙色 / 雪色，白眼珠里嵌一粒黄 / 蓝瞳孔，底下一道嘴（尺寸、位置照普通僵尸的头）
   box(group, 0.42, 0.42, 0.42, 0, 1.55, 0, mat(look.head));
-  const white = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const pupil = new THREE.MeshLambertMaterial({ color: look.pupil });
+  const white = mat(0xffffff);
+  const pupil = mat(look.pupil);
   box(group, 0.11, 0.1, 0.01, -0.11, 1.6, -0.215, white);   // 左眼珠
   box(group, 0.11, 0.1, 0.01, 0.11, 1.6, -0.215, white);    // 右眼珠
   box(group, 0.05, 0.06, 0.01, -0.11, 1.6, -0.222, pupil);  // 左瞳孔
   box(group, 0.05, 0.06, 0.01, 0.11, 1.6, -0.222, pupil);   // 右瞳孔
-  box(group, 0.15, 0.04, 0.01, 0, 1.44, -0.215, new THREE.MeshLambertMaterial({ color: 0x2a1a1a })); // 嘴
+  box(group, 0.15, 0.04, 0.01, 0, 1.44, -0.215, mat(0x2a1a1a)); // 嘴
   // 两只手：迷你沙块 / 雪块，飘在身体两边（球就是从这只手的高度扔出去的，见 WIND.HAND_HEIGHT）
   const handMat = mat(look.hand);
   const handY = WIND.HAND_HEIGHT;

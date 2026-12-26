@@ -1,3 +1,4 @@
+import { coat } from '../../render/art/Coat';
 /** 鱼 — 海里的四种鱼：在水里慢慢游，玩家下水按 P 打，打死掉生鱼；河豚凑近会扎人 */
 
 import * as THREE from 'three';
@@ -56,6 +57,7 @@ export class Fish {
     this.h = KINDS[kind].h;
     this.x = x; this.y = y; this.z = z;
     this.buildMesh();
+    coat(this.group,'scale');
     this.syncMesh();
   }
 
@@ -80,8 +82,7 @@ export class Fish {
    */
   update(dt: number, world: World, px?: number, py?: number, pz?: number): boolean {
     this.stingT = Math.max(0, this.stingT - dt);
-    // 河豚扎人：够近就扎一下（在水里才扎得着）。扎人的范围是所有怪物共用的盒子（inMobAttackRange：
-    // 以河豚自己为中心横向 2.8×2.8、从它脚底往上 3 格）；以前是半径 0.9 的球
+    // 河豚扎人只在水里生效，沿用默认范围（横向 2.8×2.8、从脚底往上 3 格）。
     let stung = false;
     if (this.kind === 'puffer' && this.stingT <= 0 && px !== undefined && py !== undefined && pz !== undefined) {
       if (inMobAttackRange(this.x, this.y, this.z, px, py, pz)) { this.stingT = FISH.STING_COOLDOWN; stung = true; }

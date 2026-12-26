@@ -1,3 +1,4 @@
+import { dropArt } from '../../render/art/DropArt';
 /** 掉落物生成 — 全游戏唯一入口：任何"往地上扔东西"都走这里，不再各处 new + add + push */
 
 import * as THREE from 'three';
@@ -18,7 +19,7 @@ export interface DropSink {
  * @returns 新掉落物（调用方可以继续设置 age 等字段）
  */
 export function spawnDrop(sink: DropSink, itemId: number, count: number, x: number, y: number, z: number, pc?: number): ItemDrop {
-  const drop = new ItemDrop(itemId, count, x, y, z);
+  const drop = new ItemDrop(itemId, count, x, y, z, dropArt(sink.scene,itemId));
   drop.pc = pc;
   sink.scene.add(drop.mesh);
   sink.drops.push(drop);

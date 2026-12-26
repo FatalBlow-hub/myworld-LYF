@@ -1,6 +1,6 @@
 /** 商店逻辑 — 售卖机商品表 + 收购箱折算价（单位：岛币） */
 
-import { SELL_PRICE, SHOP } from '../../config';
+import { SELL_PRICE, SHOP, STACK_MAX } from '../../config';
 import type { CharacterKind } from '../../entities/creatures/Character';
 import {
   BANANA_FLIP, BLOCKS, BRICK, CHEST, COAL_CHUNK, COBBLE, DIRT, FRUIT_PLATTER, GLASS, GRASS_CAKE,
@@ -20,16 +20,14 @@ export interface ShopGood {
   pool?: { id: number; weight: number }[];
   /** 每天最多能买几个（杂货铺用；不填 = 不限量） */
   dailyLimit?: number;
-  /** 还剩几件（黑色售卖机用：一天只进一件，卖完即止；不填 = 不限件数） */
-  stock?: () => number;
+  /** 还剩几件（黑色售卖机、流浪商人的手册）。undefined 表示不限件数。 */
+  stock?: () => number | undefined;
   /** 买掉一件后要做的记账（黑色售卖机用它把当天货架清空） */
   afterBuy?: () => void;
   /** 卖空后按钮旁边的提示语（默认「今天买过了」） */
   soldNote?: string;
-  /** 回收价（白萝卜用）：这一行不是卖给你东西，是机器按这个价收你手里的东西 */
-  sellPrice?: number;
-  /** 回收行显示"你手里有几个"（点一下全卖掉） */
-  have?: () => number;
+  /** 自己发货的货（流浪商人的黄金 DIY 手册）：钱照扣，东西由这一行自己给——手册不进背包，买了直接学 */
+  fulfil?: () => void;
 }
 
 /** 饮料售卖机货架：果汁 4 岛币、酒 5、椰子汁/西瓜汁/胡萝卜汁 3 */
@@ -65,6 +63,7 @@ export const SPECIAL_GOODS: ShopGood[] = [
   { unlock: 'rainbow', price: SHOP.SKIN_RAINBOW_PRICE, label: '彩色史蒂夫皮肤', note: '买一次永久有' },
   { unlock: 'ghost', price: SHOP.SKIN_GHOST_PRICE, label: '万圣节鬼版皮肤', note: '买一次永久有' },
   { unlock: 'pumpkin', price: SHOP.SKIN_PUMPKIN_PRICE, label: '万圣节南瓜头皮肤', note: '买一次永久有' },
+  { unlock: 'starfox', price: SHOP.SKIN_STARFOX_PRICE, label: '星邮小狐皮肤', note: '买一次永久有' },
 ];
 
 /** 杂货铺货架：**只卖方块本身，不再卖物品**（2026-10-24 设定）——工作台/熔炉/告示牌/床
@@ -131,4 +130,10 @@ export function sellListText(): string {
     `${BLOCKS[+id]?.cn ?? id}${p.per > 1 ? `${p.per}个` : ''}=${p.coins}`);
   parts.push('饮料=半价', '自制吃食=半价');
   return parts.join('　');
+}
+
+/** 单次购买的上限。一次性商品、抽取和特殊结算均逐件处理。 */
+export function orderLimit(g: ShopGood, left?: number) {
+  if (g.unlock || g.fulfil || g.afterBuy || g.pool || g.stock) return 1;
+  return Math.max(0, Math.min(STACK_MAX, left ?? STACK_MAX, g.dailyLimit ?? STACK_MAX));
 }

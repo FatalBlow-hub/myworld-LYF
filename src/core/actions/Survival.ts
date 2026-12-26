@@ -1,6 +1,6 @@
 /** 生存动作 — 吃喝（含药水）、快捷栏换格、床重生点、卡墙自救、驯羊 */
 
-import { BOOST, CHUNK, GOLDEN, PLAYER, POTION, SWAMP_HURT } from '../../config';
+import { BOOST, CHUNK, GOLDEN, HEALTH, PLAYER, POTION, SEASON_FOOD, SURVIVAL, SWAMP_HURT, VOID_Y } from '../../config';
 import { Animal } from '../../entities/creatures/Animal';
 import { Controller } from '../../player/motion/Controller';
 import { Health } from '../../player/stats/Health';
@@ -10,8 +10,8 @@ import { PlayerBody, collidesAABB } from '../../player/motion/Physics';
 import { hurtPlayer } from '../../player/stats/damage';
 import { Hud } from '../../ui/hud/Hud';
 import {
-  DANDELION, FISH_CLOWN, FISH_COD, GLASS_BOTTLE, GLOW_SHROOM, MUSHROOM_RED, PICKLE_BARREL,
-  POTION_BREATH, POTION_DEADLY, POTION_IDS, POTION_PHANTOM, POTION_POISON,
+  BLOCKS, DANDELION, FISH_CLOWN, FISH_COD, GLASS_BOTTLE, GLOW_SHROOM, MUSHROOM_RED, PICKLE_BARREL,
+  POTION_BREATH, POTION_DEADLY, POTION_IDS, POTION_PHANTOM, POTION_POISON, POUCH_CALAMUS, SOUL_PORTAL, isLiquid,
 } from '../../world/blocks/Block';
 import { POTION_ICE } from '../../world/recipes/GoldenItems';
 import { World } from '../../world/World';
@@ -23,18 +23,108 @@ export interface SurvivalDeps {
   hunger: Hunger;
   hud: Hud;
   world: World;
+  burning: (x: number, y: number, z: number) => boolean;
   /** 快捷栏选到哪格（只读） */
   slot: () => number;
   /** 写回重生点 */
   setSpawn: (p: { x: number; y: number; z: number }) => void;
   /** 血空时的重生动作 */
-  respawn: () => void;
+  respawn: (cause?: string) => void;
   /** 教程埋点：'eat' 真吃到嘴里才发（按了 E 但手里不是吃的不算） */
   onEvent?: (name: string) => void;
 }
 
 export class Survival {
   constructor(private d: SurvivalDeps) {}
+
+  /** 先结算环境伤害，死亡时保留致命来源，不让后续提示盖住重生消息。 */
+  tickVitals(dt: number, body: PlayerBody, fallDistance: number, field: boolean): void {
+    const { health, hunger, hud, respawn } = this.d;
+    const before = health.hp;
+    const ev = health.update(dt, body, fallDistance, field, !hunger.enabled || hunger.value > 0);
+    if (ev.died) return respawn(ev.cause);
+    if (ev.hurt) hud.showMessage(before > health.hp ? `${ev.cause} · −${before - health.hp} 血` : ev.cause!, 0.9);
+    const damage = health.noHungerT > 0 ? 0 : hunger.update(dt);
+    if (damage <= 0) return;
+    const result = hurtPlayer(health, damage);
+    if (result.died) return respawn('饥饿');
+    if (result.hurt) hud.showMessage('好饿！快吃东西！', 0.8);
+  }
+
+  /** 只有头盔格里正在戴的香囊能救命，背包不自动补装。 */
+  tryPouch(body: PlayerBody, spawn: { x: number; y: number; z: number }): boolean {
+    const { inventory, health, hud } = this.d;
+    const pouch = inventory.armor[0];
+    if (inventory.infinite || pouch?.id !== POUCH_CALAMUS || pouch.count <= 0) return false;
+    const fellOut = body.y < VOID_Y;
+    if (!health.reviveWithPouch(fellOut)) return false;
+    if (--pouch.count === 0) inventory.armor[0] = null;
+    // 普通致命伤原地恢复。世界底下没有落脚处，回到当前世界的安全落点。
+    if (fellOut) this.returnToSpawn(body, spawn, true);
+    const hearts = SEASON_FOOD.POUCH_HEAL / HEALTH.HP_PER_HEART;
+    hud.showMessage(`菖蒲香囊消耗 1 个 · 恢复 ${hearts} 颗心 · 保护 ${HEALTH.RESPAWN_INVINCIBLE} 秒`, 3);
+    return true;
+  }
+
+  private returnToSpawn(body: PlayerBody, spawn: { x: number; y: number; z: number }, field: boolean): void {
+    this.wakeUp(body, spawn);
+    if (field && !this.canLand(body.x, body.y, body.z)) {
+      const safe = this.nearbyLanding(spawn);
+      if (safe) Object.assign(body, safe);
+    }
+    body.fellFrom = body.y;
+    body.onGround = body.inWater = body.headInWater = false;
+  }
+
+  /** 重生时撤掉上一条命留下的控制效果，保留正常的加速。 */
+  revive(body: PlayerBody, spawn: { x: number; y: number; z: number }, field: boolean): void {
+    this.returnToSpawn(body, spawn, field);
+    body.skateFallT = body.swayT = body.swayPhase = body.breathT = body.swampId = body.fireId = 0;
+    body.frozenT = body.flipT = 0;
+    if (body.speedBoostMult < 1) {
+      body.speedBoostMult = 1;
+      body.speedBoostT = 0;
+    }
+    this.d.health.respawn(field);
+  }
+
+  /** 身体不能贴到火、液体或传送门，脚下还要有支撑。用实际碰撞盒兼容床面。 */
+  private canLand(x: number, y: number, z: number): boolean {
+    const { world, burning } = this.d;
+    const { WIDTH: w, HEIGHT: h } = PLAYER;
+    if (collidesAABB(world, x, y, z, w, h, true) || !collidesAABB(world, x, y - 0.05, z, w, h)) return false;
+    for (let bx = Math.floor(x - w / 2); bx < x + w / 2; bx++) {
+      for (let bz = Math.floor(z - w / 2); bz < z + w / 2; bz++) {
+        for (let by = Math.floor(y); by < y + h; by++) {
+          const id = world.getBlock(bx, by, bz);
+          if (isLiquid(id) || id === SOUL_PORTAL) return false;
+        }
+      }
+    }
+    return !burning(x, y, z);
+  }
+
+  /** 只在重生点已不安全时找附近落脚处。找不到就沿用防卡墙的落点，不改地图和床。 */
+  private nearbyLanding(spawn: { x: number; y: number; z: number }) {
+    const radius = SURVIVAL.SPAWN_RADIUS;
+    let best: { x: number; y: number; z: number } | undefined;
+    let distance = Infinity;
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        const x = Math.floor(spawn.x) + dx + 0.5, z = Math.floor(spawn.z) + dz + 0.5;
+        this.d.world.ensureChunk(Math.floor(x / CHUNK.SIZE), Math.floor(z / CHUNK.SIZE));
+        for (const dy of SURVIVAL.SPAWN_HEIGHTS) {
+          const y = Math.floor(spawn.y) + dy;
+          const d = Math.hypot(x - spawn.x, y - spawn.y, z - spawn.z);
+          if (d < distance && this.canLand(x, y, z)) {
+            best = { x, y, z };
+            distance = d;
+          }
+        }
+      }
+    }
+    return best;
+  }
 
   /** O 切换饥饿模式开关（每档独立，关闭时暂停消耗、保留当前值） */
   toggleHungerKey(): void {
@@ -46,14 +136,18 @@ export class Survival {
 
   /** E 吃东西：按食物表恢复饥饿与扣血/回血；腌菜桶吃完脚底生风 1 分钟；药水瓶喝了各有各的效 */
   eatKey(body: PlayerBody): void {
-    const { controller, inventory, hud, health, hunger } = this.d;
-    if (!controller.take('eat')) return;
-    const s = inventory.hotbar[this.d.slot()];
+    if (this.d.controller.take('eat')) this.eatFrom(body,this.d.inventory.hotbar,this.d.slot());
+  }
+
+  /** 背包与快捷键共用效果、消耗和教程事件。只扣实际点到的那一摞。 */
+  eatFrom(body: PlayerBody, slots: Inventory['storage'], index: number): void {
+    const { inventory, hud, health, hunger } = this.d;
+    const s = slots[index];
     // 喝药水瓶：喝完瓶子还回来
     if (s && POTION_IDS.includes(s.id)) {
       if (!inventory.infinite) {
         s.count--;
-        if (s.count <= 0) inventory.hotbar[this.d.slot()] = null;
+        if (s.count <= 0) slots[index] = null;
         inventory.add(GLASS_BOTTLE, 1); // 喝完瓶子还回来
       }
       let potionDur = 0; // 药水效果持续几秒（药水扣饥饿：效果期间每 10 秒多扣 1 点）
@@ -77,22 +171,24 @@ export class Survival {
         hud.showMessage(`咕咚！${POTION.BREATH} 秒水下呼吸，去潜水吧！`);
       } else if (s.id === POTION_ICE) {
         const r = hurtPlayer(health, GOLDEN.FREEZE_DAMAGE);
-        if (r.died) this.d.respawn();
+        if (r.died) return this.d.respawn('冰冻药水');
         body.frozenT = GOLDEN.FREEZE_SECONDS;
         potionDur = GOLDEN.FREEZE_SECONDS;
-        hud.showMessage('好冷！扣 2 点血，冻住 2 秒');
+        hud.showMessage(`好冷！${r.lost ? '扣 ' + r.lost + ' 点血，' : ''}冻住 ${GOLDEN.FREEZE_SECONDS} 秒`);
       }
       hunger.setPotion(potionDur);
       return;
     }
+    const oldHp = health.hp;
     const fx = s ? health.eat(s.id) : null;
     if (s && fx !== null) {
       if (!inventory.infinite) {
         s.count--;
-        if (s.count <= 0) inventory.hotbar[this.d.slot()] = null;
+        if (s.count <= 0) slots[index] = null;
       }
       hunger.eat(fx.hunger);
       this.d.onEvent?.('eat'); // 教程：真吃进去了才算
+      if (health.hp <= 0) return this.d.respawn(BLOCKS[s.id].cn);
       if (fx.boostSeconds) {
         applySpeedBoost(body, fx.boostSeconds, fx.boostMult);
       }
@@ -132,7 +228,6 @@ export class Survival {
         health.attackBoost(fx.atkSeconds, fx.atkMult);
         notes.push(`${fx.atkSeconds} 秒攻击 ×${fx.atkMult}`);
       }
-      if (health.hp <= 0) this.d.respawn();
       // 红伞伞：设定是「每秒 4 血持续 10 秒」，但满血只有 20（10 颗心），照原样吃下去必死；
       // 这里按「10 秒里一共掉 4 血（2 颗心）」处理，仍然很吓人但不至于一口送命
       if (s.id === MUSHROOM_RED) {
@@ -146,14 +241,16 @@ export class Survival {
         hud.showMessage('眼前亮起来了！5 秒夜视', 3);
         return;
       }
+      const delta = health.hp - oldHp;
+      const hpText = delta ? `${delta > 0 ? '+' : ''}${delta} 血` : '';
       if (s.id === PICKLE_BARREL) {
         body.speedBoostT = BOOST.SECONDS; // 腌菜桶吃完跑得快
-        hud.showMessage(`真香！+${fx.hp} 血，脚底生风 ${BOOST.SECONDS} 秒！`);
+        hud.showMessage(`真香！${hpText ? hpText + '，' : ''}脚底生风 ${BOOST.SECONDS} 秒！`);
       } else {
         // 通用文案：饥饿/血量只报有变化的，附加效果接在后面
         const parts = [
           fx.hunger > 0 ? `+${fx.hunger} 饥饿` : '',
-          fx.hp > 0 ? `+${fx.hp} 血` : fx.hp < 0 ? `${fx.hp} 血` : '',
+          hpText,
           ...notes,
         ].filter(Boolean);
         hud.showMessage(`${fx.hp < 0 ? '好难吃！' : '真香！'}${parts.join('，')}`);

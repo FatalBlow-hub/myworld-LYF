@@ -4,16 +4,26 @@ import { GameMode } from '../../player/stats/Health';
 import { Auth, logout, probeAuth } from '../../ui/account/Auth';
 import { pullSettings } from '../../ui/account/Settings';
 import { AccountMenu, Menu } from '../../ui/panels/Menu';
+import { forgetLocalSales, localWallet, readCardSession } from '../cardWallet';
+import type { CardWallet } from '../../../shared/rewardCards.mjs';
 import { MAX_SLOTS, SaveData, deleteSave, listSaves, restoreBackups, setServerMode, syncServerSave } from '../Save';
 
 /** 菜单选好之后：mode + 存档 + 槽位 + 是否直接去大厅 + 是否开新手教程 → 开局（2026-12-18 起默认始终有怪物） */
-export type BeginGame = (mode: GameMode, save: SaveData | undefined, slot: number, toHall?: boolean, tutorial?: boolean) => void;
+export type BeginGame = (mode: GameMode, save: SaveData | undefined, slot: number, toHall?: boolean, tutorial?: boolean, wallet?: CardWallet) => void;
 
 /** 本地模式：浏览器存档 + 老的 3 槽位菜单（后端没开时的退路）；hallOk=false 时不显示大厅按钮 */
-export async function showLocalMenu(begin: BeginGame, hallOk: boolean): Promise<void> {
+export async function showLocalMenu(start: BeginGame, hallOk: boolean): Promise<void> {
   // 浏览器里的档被清了的话，先从项目 saves/ 文件夹把备份搬回来
   await restoreBackups();
   const saves = listSaves();
+  const begin: BeginGame = (mode, save, slot, hall, tutorial) => {
+    let wallet: CardWallet | undefined;
+    try {
+      wallet = localWallet(slot, save, readCardSession());
+    } catch { /* 卡册不可读时仍可进入原存档 */ }
+    if (save && wallet) Object.assign(save, wallet);
+    start(mode, save, slot, hall, tutorial, wallet);
+  };
   const used = new Set(saves.map((s) => s.slot));
   const nextSlot = [1, 2, 3].slice(0, MAX_SLOTS).find((s) => !used.has(s)) ?? null;
   new Menu(
@@ -28,20 +38,23 @@ export async function showLocalMenu(begin: BeginGame, hallOk: boolean): Promise<
         begin(s.data.mode, s.data, slot, true);
       },
       onPickMode: (mode) => begin(mode, undefined, nextSlot!),
-      // 新手教程：有档就读第一个档带着教程玩，没档就开个生存新档
-      onTutorial: () => {
-        const s = saves[0];
+      // 新手教程：有档就读当前选中的档带着教程玩，没档就开个生存新档
+      onTutorial: (slot) => {
+        const s = saves.find(item => item.slot === slot) ?? saves[0];
         if (s) begin(s.data.mode, s.data, s.slot, false, true);
         else if (nextSlot !== null) begin('survival', undefined, nextSlot, false, true);
       },
       onRestore: () => void restoreBackups(true).then(() => location.reload()),
       onDelete: (slot) => {
+        try {
+          forgetLocalSales(slot);
+        } catch { /* 卡册损坏或存储不可用时，不阻止删除原小岛 */ }
         deleteSave(slot);
         location.reload(); // 刷新一下菜单就重新算空位了
       },
     },
     {
-      saves: saves.map((s) => ({ slot: s.slot, mode: s.data.mode })),
+      saves: saves.map((s) => ({ slot: s.slot, mode: s.data.mode, islandType: s.data.islandType })),
       nextSlot,
       hall: hallOk, // 后端在才显示「大厅」按钮（排队要走联机）
     },
@@ -52,6 +65,7 @@ export async function showLocalMenu(begin: BeginGame, hallOk: boolean): Promise<
  *  服务端读档时也会覆盖，这里再应用一遍 = 「下次进游戏就生效」 */
 export interface GameConfig {
   coins: number;
+  cardSaleId?: number;
   everCreative: boolean;
   creativeBlocked: boolean;
 }
@@ -75,16 +89,28 @@ export async function showAccountMenu(name: string, begin: BeginGame): Promise<v
   // 家长设置优先：禁创造 → 强制生存（2026-12-18 起默认始终有怪物，不再有僵尸开关）
   const modeOf = (m: GameMode): GameMode => (cfg?.creativeBlocked ? 'survival' : m);
   const started = save ? { ...save, mode: modeOf(save.mode) } : null;
-  const note = cfg?.creativeBlocked ? '家长已关闭创造模式（只能玩生存）' : '';
+  let wallet: CardWallet | undefined;
+  const updateWallet = (newWallet: CardWallet) => {
+    wallet = newWallet;
+    if (started) Object.assign(started, wallet);
+  };
+  if (cfg?.cardSaleId && cfg.cardSaleId > (started?.cardSaleId ?? 0)) {
+    updateWallet({ coins: cfg.coins, cardSaleId: cfg.cardSaleId });
+  }
   new AccountMenu(
     {
+      onCardWallet: updateWallet,
       onContinue: () => begin(started!.mode, started!, 1),
       onHall: () => begin(started!.mode, started!, 1, true),
-      onPickMode: (mode) => begin(modeOf(mode), undefined, 1),
+      onPickMode: (mode) => {
+        // 第一次建岛带上预先卖卡的收入。明确选择重新开档时，按原规则重置旧岛资产。
+        const initial = started ? { coins: 0, cardSaleId: started.cardSaleId ?? 0 } : wallet;
+        begin(modeOf(mode), undefined, 1, false, false, initial);
+      },
       // 新手教程：有档就读档带着教程玩，没档就开生存新档（家长禁创造时反正是生存）
       onTutorial: () => {
         if (started) begin(started.mode, started, 1, false, true);
-        else begin(modeOf('survival'), undefined, 1, false, true);
+        else begin(modeOf('survival'), undefined, 1, false, true, wallet);
       },
       onDelete: () => {
         deleteSave(1);
@@ -94,8 +120,8 @@ export async function showAccountMenu(name: string, begin: BeginGame): Promise<v
     },
     {
       name,
-      save: started ? { mode: started.mode } : null,
-      note,
+      save: started ? { mode: started.mode, islandType: started.islandType } : null,
+      creativeBlocked: !!cfg?.creativeBlocked,
     },
   );
 }

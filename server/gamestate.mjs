@@ -16,6 +16,11 @@
 const COIN_SPIKE_LIMIT = 500; // 单次存档上涨超过这么多视为异常：保留权威值、记日志
 const COIN_MAX = 1_000_000;   // 岛币上限，防止存档里塞个天文数字
 
+// 岛币和客户端一样保留两位小数，买半枚定价的货、记差额时都不能取整。
+function roundCoins(value) {
+  return Math.round(value * 100) / 100;
+}
+
 /** 服务器本地日期 'YYYY-MM-DD'（与 addict.mjs 同一口径） */
 function today() {
   const d = new Date();
@@ -29,6 +34,8 @@ export function attachGameState(deps) {
 
   const q = {
     stateByUser: db.prepare('SELECT * FROM game_state WHERE user_id = ?'),
+    lastSale: db.prepare("SELECT id FROM coin_log WHERE user_id = ? AND reason = 'card-sale' ORDER BY id DESC LIMIT 1"),
+    oldSave: db.prepare('SELECT data FROM saves WHERE user_id = ?'),
     upsert: db.prepare(`INSERT INTO game_state (user_id, coins, ever_creative, creative_blocked, zombie_forced, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET coins = excluded.coins, ever_creative = excluded.ever_creative,
@@ -39,11 +46,39 @@ export function attachGameState(deps) {
     userByName: db.prepare('SELECT * FROM users WHERE name = ?'),
   };
 
+  // 卖卡流水号随小岛存档返回。其他设备在出售前读到的旧余额不能盖掉新入账。
+  const saleId = (userId) => q.lastSale.get(userId)?.id ?? 0;
+  function walletState(userId) {
+    const st = q.stateByUser.get(userId);
+    if (st) return st;
+    // 首次建岛前或旧存档还没有 game_state 时，沿用存档的余额和创造记录。
+    const old = JSON.parse(q.oldSave.get(userId)?.data ?? '{}');
+    const coins = Number.isFinite(old?.coins) ? roundCoins(Math.max(0, Math.min(old.coins, COIN_MAX))) : 0;
+    return { coins, ever_creative: old?.everCreative ? 1 : 0, creative_blocked: 0, zombie_forced: null };
+  }
+  function cardWallet(userId) {
+    return { coins: walletState(userId).coins, cardSaleId: saleId(userId) };
+  }
+
+  // 只在卡册的同一个 SQLite 事务中调用，金额由服务器根据卡表计算。
+  function creditCardSale(userId, cents) {
+    if (!Number.isSafeInteger(cents) || cents <= 0) throw new Error('无效卖卡金额');
+    const st = walletState(userId);
+    const before = st.coins;
+    const coins = (Math.round(before * 100) + cents) / 100;
+    if (coins > COIN_MAX) return null;
+    const now = Math.floor(Date.now() / 1000);
+    q.upsert.run(userId, coins, st.ever_creative, st.creative_blocked, st.zombie_forced, now);
+    const row = q.log.run(userId, today(), before, coins, cents / 100, 'card-sale', now);
+    return { coins, cardSaleId: Number(row.lastInsertRowid) };
+  }
+
   /** 对外可见的状态（没有权威行时按默认值给） */
   function publicState(userId) {
     const st = q.stateByUser.get(userId);
     return {
       coins: st ? st.coins : 0,
+      cardSaleId: saleId(userId),
       everCreative: st ? st.ever_creative === 1 : false,
       creativeBlocked: st ? st.creative_blocked === 1 : false,
       // null = 家长不干预（用存档自己的值）
@@ -65,7 +100,7 @@ export function attachGameState(deps) {
     const now = Math.floor(Date.now() / 1000);
     const st = q.stateByUser.get(userId);
     const raw = typeof save.coins === 'number' && Number.isFinite(save.coins) ? save.coins : 0;
-    const reported = Math.max(0, Math.min(Math.floor(raw), COIN_MAX));
+    const reported = roundCoins(Math.max(0, Math.min(raw, COIN_MAX)));
     const everReported = !!save.everCreative;
 
     if (!st) {
@@ -77,10 +112,14 @@ export function attachGameState(deps) {
       return { coins: reported, everCreative: everReported };
     }
 
-    const delta = reported - st.coins;
+    const latest = saleId(userId);
+    const delta = roundCoins(reported - st.coins);
     let coins = st.coins;
     let reason = 'save-sync';
-    if (delta > COIN_SPIKE_LIMIT) {
+    if (latest && save.cardSaleId !== latest) {
+      reason = 'stale-card-sale';
+      save.cardSaleId = latest;
+    } else if (delta > COIN_SPIKE_LIMIT) {
       reason = 'rejected-spike'; // 涨太猛：不采信，保留权威值
     } else {
       coins = reported;          // 正常涨跌（包括花钱下降）照收
@@ -88,7 +127,7 @@ export function attachGameState(deps) {
     const ever = (st.ever_creative === 1 || everReported) ? 1 : 0;
     q.upsert.run(userId, coins, ever, st.creative_blocked, st.zombie_forced, now);
     if (delta !== 0 || ever !== st.ever_creative) {
-      q.log.run(userId, today(), reported, coins, coins - reported, reason, now);
+      q.log.run(userId, today(), reported, coins, roundCoins(coins - reported), reason, now);
     }
     // 存档里也写权威值：下次读档就绕开本地改动
     save.coins = coins;
@@ -101,6 +140,7 @@ export function attachGameState(deps) {
     const st = q.stateByUser.get(userId);
     if (!st) return save;
     save.coins = st.coins;
+    save.cardSaleId = saleId(userId);
     save.everCreative = st.ever_creative === 1;
     if (st.creative_blocked === 1) save.mode = 'survival'; // 家长禁用创造：强制生存
     // 2026-12-18 起默认始终有怪物：不再用 zombie_forced 覆盖存档（旧字段保留在库里不再生效）
@@ -156,7 +196,7 @@ export function attachGameState(deps) {
       }
       const st = q.stateByUser.get(u.id);
       const now = Math.floor(Date.now() / 1000);
-      const coins = Math.max(0, Math.min((st ? st.coins : 0) + delta, COIN_MAX));
+      const coins = roundCoins(Math.max(0, Math.min((st ? st.coins : 0) + delta, COIN_MAX)));
       q.upsert.run(u.id, coins, st ? st.ever_creative : 0, st ? st.creative_blocked : 0, st ? st.zombie_forced : null, now);
       q.log.run(u.id, today(), coins, coins, delta, delta > 0 ? 'admin-grant' : 'admin-deduct', now);
       console.log(`[控制台] ${u.name} ${delta > 0 ? '发放' : '扣除'} 岛币 ${Math.abs(delta)}，余额 ${coins}`);
@@ -178,5 +218,5 @@ export function attachGameState(deps) {
     return sendErr(res, 404, 'unknown');
   }
 
-  return { syncFromSave, applyToSave, handleConfig, handleAdmin, publicState };
+  return { syncFromSave, applyToSave, handleConfig, handleAdmin, publicState, cardWallet, creditCardSale };
 }

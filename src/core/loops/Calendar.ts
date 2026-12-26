@@ -4,7 +4,7 @@
  *  用法:
  *   const tomorrow = advanceDate(today);      // 自动跨月、12 月过完回 1 月
  *   const s = seasonOf(today);                // 'summer'
- *   hud.setDate(dateLabel(today));            // '☀️ 7月8日 · 夏季 · 周三'
+ *   hud.setDate(dateLabel(today));            // '☀️ 7月8日 · 夏季 · 周五'
  */
 
 import { CALENDAR } from '../../config';
@@ -60,10 +60,9 @@ export const formatDate = (d: GameDate): string => `${d.month}月${d.day}日`;
 /** 一共过了多少天（以 1 月 1 日为第 0 天）：按天数算季节/成长时用得上 */
 export const dayOfYear = (d: GameDate): number => (d.month - 1) * CALENDAR.MONTH_DAYS + (d.day - 1);
 
-/** 星期几：7 天一轮，0 = 周一。白萝卜炒股就靠它——周一进货、下周一全烂 */
+/** 星期几：7 天一轮，0 = 周一（HUD 的日期那一行用） */
 export const weekdayOf = (d: GameDate): number => dayOfYear(d) % 7;
-export const isMonday = (d: GameDate): boolean => weekdayOf(d) === 0;
-/** 星期几中文名（HUD/商店提示用） */
+/** 星期几中文名（HUD 的日期那一行用） */
 export const WEEKDAY_CN = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
 
 /** HUD 上那一行："☀️ 7月8日 · 夏季 · 周三" */

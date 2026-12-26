@@ -1,32 +1,19 @@
 /** 背包面板 — 按 9 打开：装备栏+3D 小人 / 2×2 合成（含拆解）/ 3×9 储物 / 快捷栏；对着工作台按 M 变成 3×3 大合成台。鼠标左键拿放，键盘 4/6 选格子、K 分一个 */
 
-import { ALL_ITEMS, ALL_SWORD_IDS, ARMOR_HP, BLACK_PICKAXE, BLOCKS, COMPUTER, ENDLESS_PICKAXE, GLASS_CONE, GOLD_PICKAXE, LIQUID_FILL, ROLLER_SKATES, WAISTBAG_SLOT, isArmor, isHeadwear, isWaistbag, isWornArmor } from '../../world/blocks/Block';
+import { type Stack, BLOCKS, COMPUTER, LIQUID_FILL, WAISTBAG_CAPACITY, WAISTBAG_SLOT, isWornArmor } from '../../world/blocks/Block';
+import { ARMOR_SLOTS, category, type BagActions } from './BagItems';
 import { CraftMatch, matchCraft } from '../../world/recipes/Recipes';
 import { scaleMismatchHint } from '../../world/recipes/craftHints';
+import { isLockedMatch } from '../../world/recipes/manualLocks';
 import { Atlas } from '../../render/textures/Textures';
 import { Inventory, Slots, stackMaxFor } from '../../player/Inventory';
 import { Controller } from '../../player/motion/Controller';
-import { ARMOR, SKATES, STACK_MAX, WAISTBAG } from '../../config';
+import { STACK_MAX, WAISTBAG } from '../../config';
 import { CHARACTER_NAMES, CharacterKind } from '../../entities/creatures/Character';
 import { CharacterPreview } from './CharacterPreview';
 import { createHeldEl, bindSlot, renderStack } from '../hud/slots';
-import { isMobile } from '../touch/Platform';
-
-/** 装备栏第 3 格只收武器类：剑（含樱花/无尽）、金稿/黑稿/无尽镐、玻璃锥 */
-const isWeapon = (id: number): boolean => ALL_SWORD_IDS.includes(id)
-  || id === GOLD_PICKAXE || id === BLACK_PICKAXE || id === ENDLESS_PICKAXE || id === GLASS_CONE;
-
-/** 装备栏在面板上从上往下怎么排：at = inv.armor 的存档下标，fits = 这格只收什么，title = 鼠标放上去的说明。
- *  2026-12-19 加了盔甲格：盔甲显示在从头盔往下第 2 格，剑和镐照旧第 3 格，腰包挪到第 4 格（靴子第 5 格）。
- *  存档下标没动（盔甲记在数组最后），老存档直接能用；想换摆法只改这张表。
- *  头盔格原来什么都收（等于多一格储物），同一天改成只收狼之利爪 / 菖蒲护盾 / 菖蒲香囊（用户定） */
-const ARMOR_SLOTS: { at: number; fits: (id: number) => boolean; title: string }[] = [
-  { at: 0, fits: isHeadwear, title: '头盔（只能戴狼之利爪 / 菖蒲护盾 / 菖蒲香囊）' },
-  { at: ARMOR.SLOT, fits: isArmor, title: '盔甲（怪物打你先扣盔甲的血；数字是还剩多少血，扣到 0 就碎；无尽盔甲打不碎）' },
-  { at: 2, fits: isWeapon, title: '武器（剑/镐放这格才生效，拿手上不管用）' },
-  { at: WAISTBAG_SLOT, fits: isWaistbag, title: '腰包（穿上后增加储物格）' },
-  { at: 3, fits: (id: number) => id === ROLLER_SKATES, title: '靴子（只能放轮滑鞋）' },
-];
+import { BagLayout, bagHeader } from './BagLayout';
+import { creativePanel, outfitInfo } from './Catalog';
 
 /** 面板要用的人物信息：现在是谁、点一下换成谁（存档由外面负责写） */
 export interface AvatarHost {
@@ -37,6 +24,15 @@ export interface AvatarHost {
 export class Panel {
   private el: HTMLDivElement;
   private win: HTMLDivElement;
+  private layout?: BagLayout;
+  actions?: BagActions;
+  private enter = (e: KeyboardEvent) => {
+    if (e.key==='Enter' && !e.repeat && e.target===document.body && this.visible && this.layout) {
+      e.preventDefault();
+      this.layout.use();
+    }
+  };
+  private capacity = 0;
   private heldEl: HTMLDivElement;
   private resultEl: HTMLDivElement | null = null;
   private resultBadge: HTMLDivElement | null = null;
@@ -54,6 +50,8 @@ export class Panel {
   visible = false;
   /** 合成格点不出东西时的提示（比如泡茶的瓶子和茶叶数量不一样多），由外面接到 HUD 上 */
   onNotice: ((text: string) => void) | null = null;
+  /** 某个产物的做法学会了没有（没学会的配方锁着做不了，见 recipes/manualLocks.ts）；由 Game 接到手册上，没接等于不锁 */
+  knowsRecipe: ((out: number) => boolean) | null = null;
 
   constructor(private inv: Inventory, private atlas: Atlas, private avatar?: AvatarHost) {
     this.el = document.createElement('div');
@@ -61,7 +59,12 @@ export class Panel {
     this.el.style.display = 'none';
     this.win = document.createElement('div');
     this.win.className = 'inv-window';
-    this.el.appendChild(this.win);
+    this.win.setAttribute('role', 'dialog');
+    const frame=document.createElement('div');
+    frame.className='pack-frame';
+    frame.append(this.win);
+    this.el.appendChild(frame);
+    this.el.classList.add('pack-overlay');
     this.heldEl = createHeldEl(this.el);
     // 点面板外的空白处也能关门（手机上没有 ESC 键）
     this.el.addEventListener('mousedown', (e) => { if (e.target === this.el) this.close(); });
@@ -72,20 +75,31 @@ export class Panel {
   private buildContent(): void {
     const win = this.win;
     win.innerHTML = '';
+    win.scrollTop = 0;
+    win.className = 'inv-window backpack';
+    this.layout = undefined;
+    const title = this.bigMode
+      ? this.benchMode === 'food'
+        ? '美食工作台'
+        : '工作台'
+      : this.inv.infinite
+        ? '创造背包'
+        : '我的背包';
+    win.setAttribute('aria-label', title);
+    const head=bagHeader(win, title, () => this.close(), this.inv.infinite ? undefined : () => this.splitBtn());
+    const main = document.createElement('div');
+    main.className = 'bench-body';
+    this.capacity = this.inv.waistbagCapacity;
     this.slotRefs = [];
     this.resultEl = null;
     this.resultBadge = null;
 
     if (this.bigMode) {
-      const title = document.createElement('p');
-      title.className = 'inv-sub';
-      title.textContent = this.benchMode === 'food' ? '美食工作台 · 只能做美食' : '工作台 · 3×3 大合成';
-      win.appendChild(title);
       const craft = document.createElement('div');
       craft.className = 'craft-area';
       const grid = document.createElement('div');
       grid.className = 'craft-grid';
-      grid.style.gridTemplateColumns = 'repeat(3, 44px)';
+      grid.style.gridTemplateColumns = 'repeat(3, var(--cell))';
       this.inv.craftBig.forEach((_, i) => grid.appendChild(this.makeSlot(this.inv.craftBig, i)));
       craft.appendChild(grid);
       const arrow = document.createElement('span');
@@ -94,44 +108,40 @@ export class Panel {
       craft.appendChild(arrow);
       this.resultEl = this.makeResultSlot();
       craft.appendChild(this.resultEl);
-      win.appendChild(craft);
+      main.appendChild(craft);
     } else if (this.inv.infinite) {
-      this.buildCreative(win);
+      creativePanel(main,this.buildAvatar(),this.inv,this.atlas,()=>this.refresh());
     } else {
-      this.buildSurvival(win);
+      win.classList.add('satchel');
+      this.layout = new BagLayout(
+        this.inv,
+        this.atlas, head,
+        () => this.refresh(),
+        (visible) => (visible && this.avatar ? this.preview.start() : this.preview.stop()),
+        index => { this.sel = index; },
+        ()=>{this.close();this.actions?.book()},
+        this.actions, this.recipeLock(),
+      );
+      this.buildSurvival(this.layout);
     }
-
-    // 储物格 3×9 + 快捷栏 9
-    win.appendChild(this.buildGrid(this.inv.storage, 9, 'storage'));
-    win.appendChild(this.buildGrid(this.inv.hotbar, 9, 'hotbar'));
-
-    const hint = document.createElement('div');
-    hint.className = 'inv-hint';
-    const touch = isMobile();
-    hint.textContent = this.bigMode
-      ? touch
-        ? '轻点拿/放整摞 · 长按放1个/拿半摞 · 数量要按配方放正好 · 点空白关闭'
-        : '左键拿/放 · 右键放1个/拿半摞 · 数量要按配方放正好 · K分1个 · 9/ESC或点空白关闭'
-      : touch
-        ? '轻点拿/放整摞 · 长按放1个/拿半摞 · 数量要按配方放正好 · 点空白关闭'
-        : '左键拿/放 · 右键放1个/拿半摞 · 数量要按配方放正好 · K分1个 · 9/ESC或点空白关闭';
-    win.appendChild(hint);
-    // 手机没有 K 键：补一个「分 1 个」按钮，作用同 splitBtn（创造模式东西无限，用不着分）
-    if (touch && !this.inv.infinite) {
-      const btn = document.createElement('button');
-      btn.className = 'split-one';
-      btn.textContent = '分 1 个';
-      btn.title = '手上捏着东西：放 1 个回格子；空手：白框那摞分 1 个出来';
-      btn.onclick = () => this.splitBtn();
-      win.appendChild(btn);
+    const creative = !this.bigMode && this.inv.infinite;
+    const pack = creative ? document.createElement('div') : this.layout?.pack ?? main;
+    if (creative) { pack.className = 'creative-slots'; main.append(pack); }
+    pack.append(this.buildGrid(this.inv.storage, 9, 'storage'));
+    const bar = document.createElement('div');
+    bar.className = 'bag-caption';
+    bar.textContent = '快捷栏';
+    this.layout?.attachBar(bar);
+    pack.append(bar, this.buildGrid(this.inv.hotbar, 9, 'hotbar'));
+    if (this.layout && this.capacity > 0) {
+      const title = document.createElement('div');
+      title.className = 'bag-caption';
+      title.textContent = '腰包 · ' + this.capacity + ' 格';
+      pack.append(title, this.buildGrid(this.inv.waistbag, WAISTBAG.GRID_COLUMNS, 'waistbag', this.capacity));
     }
+    win.append(this.layout?.main ?? main);
   }
-
-  /** 生存模式：装备栏 + 小人 + 2×2 合成 */
-  private buildSurvival(win: HTMLDivElement): void {
-    const top = document.createElement('div');
-    top.className = 'inv-top';
-
+  private buildSurvival(layout: BagLayout): void {
     const left = document.createElement('div');
     left.className = 'inv-left';
     const armorCol = document.createElement('div');
@@ -139,11 +149,15 @@ export class Panel {
     for (const { at, fits, title } of ARMOR_SLOTS) {
       const s = this.makeSlot(this.inv.armor, at, fits);
       s.title = title;
+      s.dataset.empty = title.split('（')[0];
       armorCol.appendChild(s);
     }
     left.appendChild(armorCol);
     left.appendChild(this.buildAvatar());
-    top.appendChild(left);
+    const desc=document.createElement('div');
+    desc.className='wear-info';
+    left.querySelector('.avatar-col')!.append(desc);
+    layout.equipment.appendChild(left);
 
     const craft = document.createElement('div');
     craft.className = 'craft-area';
@@ -157,59 +171,14 @@ export class Panel {
     craft.appendChild(arrow);
     this.resultEl = this.makeResultSlot();
     craft.appendChild(this.resultEl);
-    top.appendChild(craft);
-
-    win.appendChild(top);
-    const capacity = this.inv.waistbagCapacity;
-    if (capacity > 0) {
-      const title = document.createElement('p');
-      title.className = 'inv-sub';
-      title.textContent = `腰包储物格 · ${capacity} 格`;
-      win.appendChild(title);
-      win.appendChild(this.buildGrid(this.inv.waistbag, WAISTBAG.GRID_COLUMNS, 'waistbag', capacity));
-    }
-  }
-
-  /** 创造模式：所有东西随便拿（点一下手里就多一摞） */
-  private buildCreative(win: HTMLDivElement): void {
-    const title = document.createElement('p');
-    title.className = 'inv-sub';
-    title.textContent = '创造模式 · 所有东西随便拿';
-    win.appendChild(title);
-    const grid = document.createElement('div');
-    grid.className = 'inv-grid creative'; // 东西太多装不下，给个滚动条别挤出屏幕
-    grid.style.gridTemplateColumns = 'repeat(8, 44px)';
-    ALL_ITEMS.forEach((id) => {
-      const cell = document.createElement('div');
-      cell.className = 'slotbox';
-      cell.title = BLOCKS[id].cn;
-      const img = document.createElement('img');
-      img.src = this.atlas.iconFor(id);
-      cell.appendChild(img);
-      const take = (n: number) => {
-        // 创造模式拿到的轮滑鞋也只有一双，耐久是 3 次；盔甲同理只有一件，血量记在耐久上
-        this.inv.held = id === ROLLER_SKATES
-          ? { id, count: 1, durability: SKATES.MAX_FALLS }
-          : isArmor(id) ? { id, count: 1, durability: ARMOR_HP[id] }
-          : { id, count: n };
-        this.refresh();
-      };
-      bindSlot(cell, () => take(stackMaxFor(id)), () => take(1)); // 右键/长按只拿 1 个
-      grid.appendChild(cell);
-    });
-    // 创造模式的物品栏里也放一个 3D 小人，跟生存模式的背包一样能看到自己
-    const row = document.createElement('div');
-    row.className = 'inv-top';
-    row.appendChild(this.buildAvatar());
-    row.appendChild(grid);
-    win.appendChild(row);
+    layout.manual.appendChild(craft);
   }
 
   /** 装备栏旁边的小人：3D 预览 + 下面一行「人物：谁」，点一下换另一个人 */
   private buildAvatar(): HTMLDivElement {
     const col = document.createElement('div');
     col.className = 'avatar-col';
-    col.appendChild(this.preview.element);
+    this.preview.armor=this.inv.armor; col.appendChild(this.preview.element);
     if (this.avatar) {
       this.preview.setKind(this.avatar.kind());
       const btn = document.createElement('button');
@@ -223,19 +192,17 @@ export class Panel {
         btn.textContent = label();
       };
       col.appendChild(btn);
-      this.preview.start();
+      if (!this.layout) this.preview.start();
     }
     return col;
   }
-
   private buildGrid(slots: Slots, cols: number, cls: string, limit = slots.length): HTMLDivElement {
     const grid = document.createElement('div');
     grid.className = `inv-grid ${cls}`;
-    grid.style.gridTemplateColumns = `repeat(${cols}, 44px)`;
+    grid.style.gridTemplateColumns = `repeat(${cols}, var(--cell))`;
     for (let i = 0; i < Math.min(slots.length, limit); i++) grid.appendChild(this.makeSlot(slots, i));
     return grid;
   }
-
   private makeSlot(slots: Slots, i: number, fits?: (id: number) => boolean): HTMLDivElement {
     const el = document.createElement('div');
     el.className = 'slotbox';
@@ -245,11 +212,25 @@ export class Panel {
       const idx = this.selRefs().indexOf(ref);
       if (idx >= 0) this.sel = idx;
     };
+    const blocksBagChange=()=>{
+      if(slots!==this.inv.armor || i!==WAISTBAG_SLOT) return false;
+      const size=WAISTBAG_CAPACITY[this.inv.held?.id??0]??0;
+      if(!this.inv.waistbag.slice(size,this.inv.waistbagCapacity).some(Boolean)) return false;
+      this.onNotice?.('请先清空多余腰包格');
+      return true;
+    };
     bindSlot(el, () => {
+      if (blocksBagChange()) return;
+      if (this.layout?.making && slots===this.inv.hotbar) this.layout.select('物品');
       markSel();
+      const stack = slots[i];
+      if (this.layout?.filter && slots === this.inv.storage && stack && category(stack.id) !== this.layout.filter) {
+        this.layout.filter = 0;
+      }
       this.inv.click(slots, i, STACK_MAX, fits);
       this.refresh();
     }, () => {
+      if (blocksBagChange()) return;
       markSel();
       this.inv.clickOne(slots, i, STACK_MAX, fits);
       this.refresh();
@@ -273,6 +254,11 @@ export class Panel {
     const takeResult = () => {
       const m = this.currentMatch();
       if (m) {
+        // 做法还没学会的配方（沙球 / 雪球）：材料摆对了也做不了，先学会手册那条
+        if (isLockedMatch(m, this.recipeLock())) {
+          this.onNotice?.(`这个做法还没学会：先捡到「${BLOCKS[m.gives[0][0]].cn}DIY手册」才能做`);
+          return;
+        }
         this.inv.craft(m, this.craftGrid());
         this.refresh();
         return;
@@ -297,6 +283,10 @@ export class Panel {
     return counts;
   }
 
+  /** 配方锁怎么判：创造模式不锁（东西本来就能随便拿，合成只是玩）；生存模式问 Game 那边「这条做法学会了没有」 */
+  private recipeLock(): ((out: number) => boolean) | undefined {
+    return this.inv.infinite ? undefined : (this.knowsRecipe ?? undefined);
+  }
   private currentMatch(): CraftMatch | null {
     const counts = this.gridCounts();
     if (counts.size === 0) return null;
@@ -307,12 +297,14 @@ export class Panel {
     return matchCraft(counts, this.craftGrid(), this.benchMode === 'food' ? 'food' : 'none');
   }
 
-  open(): void {
+  open(selected = 0): void {
     this.bigMode = false;
     this.benchMode = 'none';
     this.buildContent();
     this.visible = true;
-    this.sel = 0;
+    this.sel = this.inv.storage.length+selected;
+    if (this.layout&&!this.selStack())this.sel=Math.max(0,this.selRefs().findIndex(r=>r.slots[r.i]));
+    window.addEventListener('keydown',this.enter);
     this.el.style.display = 'flex';
     this.refresh();
   }
@@ -342,6 +334,7 @@ export class Panel {
   close(): void {
     this.visible = false;
     this.preview.stop();
+    window.removeEventListener('keydown',this.enter);
     this.inv.returnHeld();
     this.el.style.display = 'none';
     this.heldEl.style.display = 'none';
@@ -352,11 +345,12 @@ export class Panel {
     return this.slotRefs.filter((r) => r.slots === this.inv.storage || r.slots === this.inv.hotbar);
   }
 
-  /** 4/6 移动选中框，到头绕回另一头 */
   /** 面板开着时的键盘操作（9 / ESC 关门由 PanelStack 统一处理） */
   handleKeys(controller: Controller, tryMagic: (s: { id: number; count: number } | null) => boolean): void {
-    if (controller.take('prevSlot')) this.moveSel(-1);
-    if (controller.take('nextSlot')) this.moveSel(1);
+    if(this.layout&&controller.take('book'))this.layout.toggleCraft();
+    if(this.layout?.making)return;
+    if (controller.take('prevSlot')||controller.take('turnLeft')) this.moveSel(-1);
+    if (controller.take('nextSlot')||controller.take('turnRight')) this.moveSel(1);
     if (controller.take('split')) this.splitSel();
     // 背包里也能用隐藏配方：白框停在 64 生肉上按 M 照样变铁粒
     if (controller.take('door') && tryMagic(this.selStack())) this.refresh();
@@ -364,12 +358,16 @@ export class Panel {
 
   moveSel(dir: number): void {
     const n = this.inv.storage.length + this.inv.hotbar.length;
-    this.sel = (this.sel + dir + n) % n;
+    for(let step=0;step<n;step++){
+      this.sel = (this.sel + dir + n) % n;
+      const s=this.selStack();
+      if(!this.layout?.filter||this.sel>=this.inv.storage.length||s&&category(s.id)===this.layout.filter)break;
+    }
     this.refresh();
   }
 
   /** 键盘白框现在指着的那摞（储物栏/快捷栏），空格返回 null */
-  selStack(): { id: number; count: number } | null {
+  selStack(): Stack | null {
     const r = this.selRefs()[this.sel];
     return r ? r.slots[r.i] : null;
   }
@@ -425,14 +423,35 @@ export class Panel {
 
   /** 把所有格子的图标和数量刷新一遍，顺便画上键盘选中框（创造模式不画数量） */
   refresh(): void {
+    if (this.layout && this.capacity !== this.inv.waistbagCapacity) {
+      this.buildContent();
+      this.layout.select('装备');
+    }
     const hide = this.inv.infinite;
-    this.slotRefs.forEach(({ el, slots, i }) => renderStack(el, slots[i], this.atlas, hide));
+    const desc=this.layout?.equipment.querySelector<HTMLElement>('.wear-info');
+    if(desc)outfitInfo(this.inv,desc);
+    this.layout?.update(this.selRefs()[this.sel], ARMOR_SLOTS);
+    this.slotRefs.forEach(({ el, slots, i }) => {
+      const stack = slots[i];
+      if(slots===this.inv.storage)el.classList.toggle('faded',!!(stack&&this.layout?.filter&&category(stack.id)!==this.layout.filter));
+      if (slots !== this.inv.armor) el.title = stack ? BLOCKS[stack.id].cn : '';
+      renderStack(el, stack, this.atlas, hide);
+    });
     this.selRefs().forEach((r, idx) => r.el.classList.toggle('sel', idx === this.sel));
     if (this.resultEl) {
       const m = this.currentMatch();
-      // 拆解显示第一个产物 + ↩ 角标；合成显示成品
-      renderStack(this.resultEl, m ? { id: m.gives[0][0], count: m.uncraft ? 0 : m.gives[0][1] } : null, this.atlas, hide);
-      this.resultBadge!.textContent = m?.uncraft ? '↩' : '';
+      const locked = isLockedMatch(m, this.recipeLock());
+      // 拆解显示第一个产物 + ↩ 角标；合成显示成品；做法没学会的（锁着的）产物压暗 + 🔒 角标
+      renderStack(
+        this.resultEl,
+        m ? { id: m.gives[0][0], count: m.uncraft ? 0 : m.gives[0][1] } : null,
+        this.atlas,
+        hide,
+      );
+      // renderStack 每次都清空整格，角标会跟着被清掉——画完得把它放回去，不然 ↩ / 🔒 永远显示不出来
+      this.resultEl.appendChild(this.resultBadge!);
+      this.resultBadge!.textContent = m?.uncraft ? '↩' : locked ? '🔒' : '';
+      this.resultEl.classList.toggle('locked', locked);
     }
     if (this.inv.held) {
       renderStack(this.heldEl, this.inv.held, this.atlas, hide);

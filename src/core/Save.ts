@@ -54,8 +54,9 @@ function normalizeIslandType(raw: unknown): IslandType | null {
   return id in ISLAND_TYPES ? (id as IslandType) : null;
 }
 
-/** 小战士系统移除后要清掉的老物品编号：召唤蛋 252~254、小战士弓 317~319（编号保留不复用） */
-const REMOVED_ITEMS = new Set<number>([252, 253, 254, 317, 318, 319]);
+/** 系统移除后要清掉的老物品编号（编号保留不复用）：小战士的召唤蛋 252~254、小战士弓 317~319（2026-12-18）；
+ *  白萝卜 337（2026-12-25 用户定去掉炒股玩法） */
+const REMOVED_ITEMS = new Set<number>([252, 253, 254, 317, 318, 319, 337]);
 
 /** 清洗格子里的已移除物品（返回新数组，不改原存档对象） */
 function cleanSlots(slots: Slots | undefined): Slots {
@@ -63,7 +64,8 @@ function cleanSlots(slots: Slots | undefined): Slots {
   return slots.map((s) => (s && REMOVED_ITEMS.has(s.id) ? null : s));
 }
 
-/** 老档清理（2026-12-18）：去掉小战士/弓箭手存档、僵尸开关旧字段、背包/箱子/熔炉/掉落里的召唤蛋和小战士弓 */
+/** 老档清理（2026-12-18）：去掉小战士/弓箭手存档、僵尸开关旧字段、背包/箱子/熔炉/掉落里的召唤蛋和小战士弓；
+ *  2026-12-25 起白萝卜也走这套，冰淇淋机的两格原料一起过一遍 */
 function stripLegacySave(d: SaveData): SaveData {
   const out = { ...d } as SaveData & Record<string, unknown>;
   delete out.warriors;
@@ -87,6 +89,9 @@ function stripLegacySave(d: SaveData): SaveData {
   }
   if (d.furnaces) {
     out.furnaces = Object.fromEntries(Object.entries(d.furnaces).map(([k, f]) => [k, { ...f, slots: cleanSlots(f.slots) }]));
+  }
+  if (d.machines) {
+    out.machines = Object.fromEntries(Object.entries(d.machines).map(([k, v]) => [k, cleanSlots(v)]));
   }
   if (Array.isArray(d.drops)) out.drops = d.drops.filter((dr) => !REMOVED_ITEMS.has(dr.id));
   return out;
@@ -114,6 +119,7 @@ export function migrateSave(d: SaveData): SaveData {
 export type ViewMode = 'third' | 'first';
 
 export interface SaveData {
+  field?: import('../world/FieldRecord').FieldRecord;
   v: number;
   mode: GameMode;
   /** 是否曾开启过创造模式（只要选过或切到过创造模式就置 true；老档默认 false） */
@@ -124,6 +130,8 @@ export interface SaveData {
   islandType?: IslandType;
   /** 岛币余额（大厅机器买卖用；老档没有就 0 元起） */
   coins?: number;
+  /** 余额已经包含的最后一笔卖卡流水号 */
+  cardSaleId?: number;
   /** 玩家形象（史蒂夫/艾力克斯）：旧档没有就按账号名固定挑一个，朋友访岛时看到的就是这个 */
   character?: CharacterKind;
   /** 已拥有的皮肤（售卖机买的；老档没有就只有默认两个） */

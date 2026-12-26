@@ -1,6 +1,7 @@
 /** 方块拾取 — 从眼睛沿视线发射线找方块，执行挖掘 / 放置 / 开关门 */
 
 import { CHUNK, PLAYER, WATER_FLOW } from '../config';
+import { BERRY_BLOCKS, DANDELION, POPPY, TALL_GRASS } from '../world/blocks/Block';
 import { AIR, BAMBOO, BLOCKS, CARROT_SEED, DIRT, DOOR_CLOSED, GRASS, LAVA, RICE_SEED, SAND, SEAWEED, STAR_WOOL, WATER, dropOf, isBed, isDoor, isLiquid, isPlant, isSolid, toggleDoor } from '../world/blocks/Block';
 import { bambooStandable } from '../world/terrain/bamboo';
 import { META_DIRS } from '../world/recipes/Shapes';
@@ -14,8 +15,11 @@ export interface BlockHit {
   nx: number; ny: number; nz: number;
 }
 
+/** 射线进入方块表面的参数。方向是单位向量时，t 就是距离。 */
+interface RayBlockHit extends BlockHit { t: number }
+
 /** 体素射线（DDA 算法）：一格一格往前走，找到第一个实心方块或门 */
-export function raycastBlock(world: World, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): BlockHit | null {
+export function raycastBlock(world: World, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number, solidOnly = false): RayBlockHit | null {
   let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
   const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
   const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : Infinity;
@@ -29,7 +33,7 @@ export function raycastBlock(world: World, ox: number, oy: number, oz: number, d
   while (t <= maxDist) {
     const id = world.getBlock(x, y, z);
     // 开着的门/告示牌不挡人但要点得到，不然没法关门/拆牌子
-    if (isSolid(id) || isDoor(id) || BLOCKS[id]?.targetable) return { x, y, z, nx, ny, nz };
+    if (isSolid(id) || (!solidOnly && (isDoor(id) || BLOCKS[id]?.targetable))) return { x, y, z, nx, ny, nz, t };
     if (tMaxX < tMaxY && tMaxX < tMaxZ) {
       x += stepX; t = tMaxX; tMaxX += tDeltaX;
       nx = -stepX; ny = 0; nz = 0;
@@ -45,7 +49,7 @@ export function raycastBlock(world: World, ox: number, oy: number, oz: number, d
 }
 
 /** 从玩家眼睛位置朝看的方向发射线 */
-export function pick(world: World, body: PlayerBody): BlockHit | null {
+export function pick(world: World, body: PlayerBody): RayBlockHit | null {
   const cp = Math.cos(body.pitch);
   const dx = -Math.sin(body.yaw) * cp;
   const dy = Math.sin(body.pitch);
@@ -223,17 +227,34 @@ export function plantCarrot(world: World, hit: BlockHit): boolean {
   return true;
 }
 
-/** 种茶叶：拿着茶叶对草地/泥土按 L，先长成茶苗（之后由 World.tickTea 推进生长）。
- *  指着杂草/花也能种：和放方块一样直接顶替掉那棵草。 */
-export function plantTea(world: World, hit: BlockHit): boolean {
+/** 找一块能种东西的土面：指着杂草/花就种在它那格（和放方块一样直接顶替掉那棵草），否则种在被指方块旁边那格；
+ *  那格得是空的（或是杂草/花），下面得是草地或泥土。找不到返回 null */
+function soilSpot(world: World, hit: BlockHit): { x: number; y: number; z: number } | null {
   let x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
-  const cur = world.getBlock(hit.x, hit.y, hit.z);
-  if (isPlant(cur)) { x = hit.x; y = hit.y; z = hit.z; }
+  if (isPlant(world.getBlock(hit.x, hit.y, hit.z))) { x = hit.x; y = hit.y; z = hit.z; }
+  if (y < 1 || y >= CHUNK.HEIGHT) return null;
   const at = world.getBlock(x, y, z);
-  if (at !== AIR && !isPlant(at)) return false;
   const soil = world.getBlock(x, y - 1, z);
-  if (soil !== GRASS && soil !== DIRT) return false;
-  world.plantTea(x, y, z);
+  if ((at !== AIR && !isPlant(at)) || at in BERRY_BLOCKS || (soil !== GRASS && soil !== DIRT)) return null;
+  return { x, y, z };
+}
+
+/** 种茶叶：拿着茶叶对草地/泥土按 L，先长成茶苗（之后由 World.tickTea 推进生长） */
+export function plantTea(world: World, hit: BlockHit): boolean {
+  const p = soilSpot(world, hit);
+  if (!p) return false;
+  world.plantTea(p.x, p.y, p.z);
+  return true;
+}
+
+/** 种草莓籽 / 蓝莓籽：拿着籽对草地/泥土按 L，苗直接放在土面上（之后由庄稼通用的 CROP_NEXT 推进生长） */
+export function plantBerry(world: World, hit: BlockHit, sprout: number): boolean {
+  const p = soilSpot(world, hit);
+  if (!p) return false;
+  // 交叉贴片也包括已种下的庄稼。只有杂草和野花能被新籽顶替。
+  const at = world.getBlock(p.x, p.y, p.z);
+  if (at !== AIR && at !== TALL_GRASS && at !== DANDELION && at !== POPPY) return false;
+  world.setBlock(p.x, p.y, p.z, sprout);
   return true;
 }
 

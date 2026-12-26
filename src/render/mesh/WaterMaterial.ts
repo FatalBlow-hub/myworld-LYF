@@ -55,8 +55,15 @@ vWorldPos = worldPos;`,
   vec3 sunDir = normalize(vec3(${WATER_FX.SUN_DIR[0].toFixed(4)}, ${WATER_FX.SUN_DIR[1].toFixed(4)}, ${WATER_FX.SUN_DIR[2].toFixed(4)}));
   vec3 halfDir = normalize(sunDir + viewDir);
   float spec = pow(max(dot(waveN, halfDir), 0.0), ${WATER_FX.SPEC_POWER.toFixed(1)}) * ${WATER_FX.SPEC_STRENGTH.toFixed(4)};
-  float fresnel = pow(1.0 - max(dot(waveN, viewDir), 0.0), ${WATER_FX.FRESNEL_POWER.toFixed(1)}) * ${WATER_FX.FRESNEL_STRENGTH.toFixed(4)};
-  outgoingLight += vec3(shimmer + spec + fresnel * 0.75, shimmer + spec + fresnel * 0.9, shimmer * 1.1 + spec + fresnel) * vEffect;
+  float fresnel = pow(1.0 - clamp(dot(waveN, viewDir), 0.0, 1.0), ${WATER_FX.FRESNEL_POWER.toFixed(1)}) * ${WATER_FX.FRESNEL_STRENGTH.toFixed(4)};
+  // 以视线与液面法线计算天空反光，夜里随场景亮度变暗。
+  vec3 mirrored = reflect(-viewDir,waveN);
+  float horizon = pow(1.0-clamp(mirrored.y,0.0,1.0),2.0);
+  float ripple = smoothstep(.83,.99,sin(vWorldPos.z*19.0+sin(vWorldPos.x*5.0-uTime)*1.6+uTime*1.7));
+  vec3 sky = mix(vec3(.13,.48,.77),vec3(.88,.97,1.0),horizon);
+  float lightLevel=clamp(length(outgoingLight)*2.0,0.0,1.0);
+  outgoingLight=mix(outgoingLight,sky*lightLevel,(.09+.22*horizon+.095*ripple)*vEffect);
+  outgoingLight += lightLevel * vec3(shimmer + spec + fresnel * 0.75, shimmer + spec + fresnel * 0.9, shimmer * 1.1 + spec + fresnel) * vEffect;
   diffuseColor.a = clamp(diffuseColor.a + (spec * 0.35 + fresnel * 0.25) * vEffect, 0.0, 1.0);
 }
 #include <opaque_fragment>`,

@@ -1,13 +1,17 @@
+import { RecipeFinder } from './Catalog';
 /** 制作方法手册 — 捡到 DIY 手册就弹出一张白纸写着一个配方，15 秒后收起；
  *  点白纸（或按 7）打开收集册：上面一排分类 Tab，下面配方卡片网格——
  *  卡片上画物品图标、名字、材料小图标；季节配方贴雪花/南瓜小标记；
  *  材料凑齐了卡片角落亮绿色对勾；点卡片下面看完整说明 */
 
+import { quickList } from './QuickList';
+import { itemIcon } from '../hud/itemIcon';
+import { panelTitle } from '../theme/panelTitle';
 import { GOLDEN } from '../../config';
 import { getSettings } from '../account/Settings';
 import { Atlas } from '../../render/textures/Textures';
 import { Inventory } from '../../player/Inventory';
-import { Tutorial, TUTORIALS, recipeEntryOf } from '../../world/recipes/Tutorials';
+import { ACTIVE_TUTORIAL_IDS, Tutorial, TUTORIALS, recipeEntryOf } from '../../world/recipes/Tutorials';
 import { BLOCKS, PUMPKIN, SNOWFLAKE } from '../../world/blocks/Block';
 import { TutorialCat } from '../../world/recipes/manualCats';
 import {
@@ -27,6 +31,8 @@ const TABS: { key: 'all' | TutorialCat; label: string }[] = [
 
 export class RecipeBook {
   /** 已学会的方法下标（对应 TUTORIALS） */
+  readonly finder=new RecipeFinder(()=>this.open());
+  get progressCount(){return this.learned.size+this.goldenLearned.size+this.goldenTasks.size}
   private learned = new Set<number>();
   private goldenLearned = new Set<number>();
   private goldenTasks = new Set<number>();
@@ -40,7 +46,7 @@ export class RecipeBook {
   private listEl: HTMLDivElement;
   private detailEl: HTMLDivElement;
   private titleEl: HTMLParagraphElement;
-  private tab: 'all' | TutorialCat = 'all';
+  private tab: 'all' | TutorialCat | 'quick' | undefined;
   private inv: Inventory | null = null;
   visible = false;
 
@@ -55,11 +61,11 @@ export class RecipeBook {
 
     this.titleEl = document.createElement('p');
     this.titleEl.className = 'inv-sub';
-    win.appendChild(this.titleEl);
+    win.append(panelTitle(this.titleEl, 'book', () => this.close()));
 
     this.tabsEl = document.createElement('div');
     this.tabsEl.className = 'book-tabs';
-    win.appendChild(this.tabsEl);
+    win.append(this.tabsEl,this.finder.bar);
 
     this.listEl = document.createElement('div');
     this.listEl.className = 'book-cards';
@@ -71,7 +77,7 @@ export class RecipeBook {
 
     const hint = document.createElement('div');
     hint.className = 'inv-hint';
-    hint.textContent = '点卡片看完整说明 · 7 / 9 / ESC 关闭 · 点空白处也能关';
+    hint.textContent = '点卡片查看做法 · 捡到 DIY 手册可以解锁更多配方';
     win.appendChild(hint);
 
     // 点面板外的空白处也能关门（手机上没有 ESC 键）
@@ -89,8 +95,14 @@ export class RecipeBook {
     return !this.hasAllNormal() || !this.hasAllRandomGolden();
   }
 
+  /** 普通手册学全了没有：只数在架的条目（已下架的条目不算，不然新玩家永远集不齐） */
   hasAllNormal(): boolean {
-    return this.learned.size >= TUTORIALS.length;
+    return ACTIVE_TUTORIAL_IDS.every((i) => this.learned.has(i));
+  }
+
+  /** 在架条目里学会了几条（标题栏的 x/y 用） */
+  private learnedCount(): number {
+    return ACTIVE_TUTORIAL_IDS.filter((i) => this.learned.has(i)).length;
   }
 
   hasAllRandomGolden(): boolean {
@@ -98,11 +110,11 @@ export class RecipeBook {
   }
 
   /** 捡到普通手册：优先学没学过的方法；全学会了就随机温习一条 */
-  /** 按关键词把手册里相关条目直接学会（旅者对话解锁用），返回新学会几条 */
+  /** 按关键词把手册里相关条目直接学会（旅者对话解锁用），返回新学会几条；已下架的条目不参与 */
   learnMatching(keyword: string): number {
     let n = 0;
     TUTORIALS.forEach((t, i) => {
-      if (!t.text.includes(keyword) || this.learned.has(i)) return;
+      if (t.removed || !t.text.includes(keyword) || this.learned.has(i)) return;
       this.learned.add(i);
       n++;
     });
@@ -111,12 +123,13 @@ export class RecipeBook {
 
   /** 这一条学会了没有（旅者面板显示"已解锁/未解锁"用） */
   hasMatching(keyword: string): boolean {
-    return TUTORIALS.some((t, i) => t.text.includes(keyword) && this.learned.has(i));
+    return TUTORIALS.some((t, i) => !t.removed && t.text.includes(keyword) && this.learned.has(i));
   }
 
+  /** 捡到普通手册随机学一条：只从在架的条目里抽，优先没学过的；全学会了就随机温习一条 */
   learn(): { text: string; isNew: boolean } {
-    const unknown = TUTORIALS.map((_, i) => i).filter((i) => !this.learned.has(i));
-    const pool = unknown.length > 0 ? unknown : TUTORIALS.map((_, i) => i);
+    const unknown = ACTIVE_TUTORIAL_IDS.filter((i) => !this.learned.has(i));
+    const pool = unknown.length > 0 ? unknown : ACTIVE_TUTORIAL_IDS;
     const id = pool[Math.floor(Math.random() * pool.length)];
     const isNew = !this.learned.has(id);
     this.learned.add(id);
@@ -226,7 +239,7 @@ export class RecipeBook {
   }
 
   /** 一张配方卡片：图标 + 名字 + 材料小图标 + 角标；没学会的就打个问号 */
-  private makeCard(t: Tutorial | { text: string }, learned: boolean, golden = false): HTMLDivElement {
+  private makeCard(t: Tutorial, learned: boolean, golden: boolean, index: number): HTMLDivElement {
     const card = document.createElement('div');
     card.className = 'book-card' + (golden ? ' golden' : '') + (learned ? '' : ' unknown');
     const meta = t as Tutorial;
@@ -235,7 +248,7 @@ export class RecipeBook {
     iconWrap.className = 'book-card-icon';
     if (learned && meta.icon != null) {
       const img = document.createElement('img');
-      img.src = this.atlas.iconFor(meta.icon);
+      img.src = itemIcon(this.atlas, meta.icon);
       img.alt = '';
       iconWrap.appendChild(img);
     } else if (!learned) {
@@ -257,7 +270,7 @@ export class RecipeBook {
         const mat = document.createElement('div');
         mat.className = 'book-mat';
         const img = document.createElement('img');
-        img.src = this.atlas.iconFor(id);
+        img.src = itemIcon(this.atlas, id);
         img.alt = BLOCKS[id]?.cn ?? '';
         img.title = `${BLOCKS[id]?.cn ?? ''}×${n}`;
         mat.appendChild(img);
@@ -274,7 +287,7 @@ export class RecipeBook {
     if (learned && meta.fest) {
       const badge = document.createElement('img');
       badge.className = 'book-badge fest';
-      badge.src = this.atlas.iconFor(meta.fest === 'snow' ? SNOWFLAKE : PUMPKIN);
+      badge.src = itemIcon(this.atlas, meta.fest === 'snow' ? SNOWFLAKE : PUMPKIN);
       badge.title = meta.fest === 'snow' ? '冬季配方' : '秋季配方';
       card.appendChild(badge);
     }
@@ -284,13 +297,23 @@ export class RecipeBook {
         const ok = document.createElement('div');
         ok.className = 'book-badge ok';
         ok.textContent = '✓';
-        ok.title = '材料够了，可以直接做';
+        ok.title = '材料齐全，请按说明选择合成台';
         card.appendChild(ok);
       }
     }
-    card.addEventListener('mousedown', (e) => {
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.stopPropagation();
+        e.preventDefault();
+        card.click();
+      }
+    });
+    card.addEventListener('click', (e) => {
       e.preventDefault();
-      this.detailEl.textContent = learned ? t.text : '？？？（还没学会，去捡 DIY 手册吧）';
+      if (learned) this.finder.detail(this.detailEl, index, t, this.inv);
+      else this.detailEl.textContent = '？？？（还没学会，去捡 DIY 手册吧）';
     });
     return card;
   }
@@ -299,15 +322,20 @@ export class RecipeBook {
   open(): void {
     this.hidePaper();
     const goldenTotal = GOLDEN_RANDOM_MANUALS.length + Object.keys(GOLDEN_TASK_MANUALS).length;
-    this.titleEl.textContent = `制作方法 · 普通 ${this.learned.size}/${TUTORIALS.length} · 金色 ${this.goldenLearned.size + this.goldenTasks.size}/${goldenTotal}`;
+    this.titleEl.textContent = `制作方法 · 普通 ${this.learnedCount()}/${ACTIVE_TUTORIAL_IDS.length} · 金色 ${this.goldenLearned.size + this.goldenTasks.size}/${goldenTotal}`;
 
+    // 新玩家未收集到手册时，先展示能直接做的东西。切换后记住本次游戏中查看的页。
+    const starter = this.inv && !this.inv.infinite;
+    this.tab ??=
+      starter && !this.learnedCount() && !this.goldenLearned.size && !this.goldenTasks.size ? 'quick' : 'all';
+    if (!starter && this.tab === 'quick') this.tab = 'all';
     // 分类 Tab：点哪页看哪页，全部页啥都有
     this.tabsEl.innerHTML = '';
     for (const t of TABS) {
       const btn = document.createElement('button');
       btn.className = 'book-tab' + (this.tab === t.key ? ' on' : '');
       btn.textContent = t.label;
-      btn.addEventListener('mousedown', (e) => {
+      btn.addEventListener('click', (e) => {
         e.preventDefault();
         this.tab = t.key;
         this.open();
@@ -315,27 +343,58 @@ export class RecipeBook {
       this.tabsEl.appendChild(btn);
     }
 
+    this.finder.bar.hidden=false;
+    this.listEl.classList.remove('show-quick');
+    if (this.inv && !this.inv.infinite) {
+      const inv = this.inv;
+      const quick = document.createElement('button');
+      quick.className = 'book-tab';
+      quick.textContent = '快捷合成';
+      const show = (notice: string) => {
+        this.finder.bar.hidden=true; this.tab = 'quick';
+        this.tabsEl.querySelector('.on')?.classList.remove('on');
+        quick.classList.add('on');
+        this.listEl.classList.add('show-quick');
+        this.listEl.replaceChildren(quickList(inv, this.atlas, (id) => this.hasRecipe(id), show));
+        this.detailEl.textContent = notice;
+      };
+      const entry = () => show('采集木头制作木板，再用木板制作工具。捡到 DIY 手册可以解锁更多做法。');
+      quick.onclick = entry;
+      this.tabsEl.prepend(quick);
+      if (this.tab === 'quick') {
+        entry();
+        this.visible = true;
+        this.bookEl.style.display = 'flex';
+        return;
+      }
+    }
     this.listEl.innerHTML = '';
     this.detailEl.textContent = '';
     const inTab = (t: Tutorial) => this.tab === 'all' || (t.cat ?? 'misc') === this.tab;
     const showAll = this.tab === 'all';
+    const append=(t:Tutorial,i:number,learned:boolean,gold=false)=>{
+      if(!this.finder.match(t,i,learned,this.inv))return;
+      const card=this.makeCard(t,learned,gold,i);
+      this.listEl.appendChild(card);
+    };
     TUTORIALS.forEach((tutorial, i) => {
-      if (!inTab(tutorial)) return;
-      this.listEl.appendChild(this.makeCard(tutorial, this.learned.has(i)));
+      // 已下架的条目只占着编号（老存档里学会的编号靠它对得上），手册里不画这张卡
+      if (tutorial.removed || !inTab(tutorial)) return;
+      append(tutorial,i,this.learned.has(i));
     });
     // 金色方法只在「全部」和「其他」页出现，省得金色散得到处都是
     if (showAll || this.tab === 'misc') {
       GOLDEN_RANDOM_MANUALS.forEach((text, i) => {
-        this.listEl.appendChild(this.makeCard({ text }, this.goldenLearned.has(i), true));
+        append({text},100000+i,this.goldenLearned.has(i),true);
       });
       Object.entries(GOLDEN_TASK_MANUALS).forEach(([id, text]) => {
-        this.listEl.appendChild(this.makeCard({ text }, this.goldenTasks.has(Number(id)), true));
+        append({text},200000+Number(id),this.goldenTasks.has(Number(id)),true);
       });
     }
     if (!this.listEl.children.length) {
       const empty = document.createElement('div');
       empty.className = 'book-empty';
-      empty.textContent = '这一页还没有方法，去捡 DIY 手册吧';
+      empty.textContent = '没有匹配的做法，试试更换分类或清除筛选';
       this.listEl.appendChild(empty);
     }
     this.listEl.scrollTop = 0;

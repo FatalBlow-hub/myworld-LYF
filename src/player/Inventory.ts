@@ -274,7 +274,7 @@ export class Inventory {
     return null;
   }
 
-  /** 把背包里某种东西全清掉（白萝卜过周一烂光用），返回清掉的总数 */
+  /** 把背包里某种东西全清掉（CS 大赛进场/散场时清道具用），返回清掉的总数 */
   removeAll(id: number): number {
     let n = 0;
     const bag = this.waistbagCapacity ? this.waistbag.slice(0, this.waistbagCapacity) : [];

@@ -1,14 +1,13 @@
-/** 商店经济系统 — 三台售卖机的买卖、收购箱、白萝卜双价、岛币账本与每日限量（2026-10-29 从 Game.ts 抽出） */
+/** 商店经济系统 — 售卖机的买卖、收购箱、岛币账本与每日限量（2026-10-29 从 Game.ts 抽出） */
 
 import { BLACK_PICKAXE } from '../../world/blocks/black';
 import { BLACK_PICK } from '../../config';
 import { BLOCKS, Slots } from '../../world/blocks/Block';
 import { CHARACTER_NAMES, CharacterKind } from '../../entities/creatures/Character';
-import { DRINK_GOODS, SPECIAL_GOODS, STORE_GOODS, ShopGood, fmtCoins, rollGood } from '../../world/economy/Shop';
+import { DRINK_GOODS, SPECIAL_GOODS, STORE_GOODS, ShopGood, fmtCoins, orderLimit, rollGood } from '../../world/economy/Shop';
 import { consumeQuota, remainingOf, ShopQuota } from '../../world/economy/shopLimits';
 import { blackPriceOf, refreshBlackMarket, BlackMarketState } from '../../world/economy/blackMarket';
-import { hashName, radishBuyPrice, radishSellPrice, WHITE_RADISH } from '../../world/economy/radish';
-import { dayOfYear, isMonday, weekdayOf, WEEKDAY_CN, GameDate } from '../loops/Calendar';
+import type { GameDate } from '../loops/Calendar';
 import { ContainerPanel } from '../../ui/panels/Container';
 import { ShopPanel } from '../../ui/panels/ShopPanel';
 import { Hud } from '../../ui/hud/Hud';
@@ -28,9 +27,8 @@ interface EconomyCtx {
   /** 收购箱面板（对着收购箱按 M 时打开） */
   container: () => ContainerPanel | null;
   appearance: () => AppearanceLike;
-  /** 游戏内日期：黑色售卖机换货 / 白萝卜按天摇价 */
+  /** 游戏内日期：黑色售卖机按它判断要不要换今天的货 */
   date: () => GameDate;
-  playerName: () => string;
   saveNow: () => void;
 }
 
@@ -44,7 +42,7 @@ export class EconomySystem {
   private marketValue: BlackMarketState | undefined;
 
   constructor(atlas: Atlas, private ctx: EconomyCtx) {
-    this.shopPanel = new ShopPanel(atlas, () => this.coins, (good) => this.buyGood(good));
+    this.shopPanel = new ShopPanel(atlas, () => this.coins, (good, n) => this.buyGood(good, n));
   }
 
   /** 岛币余额（Game 用 getter/setter 委托过来，存档读写不用改） */
@@ -84,24 +82,6 @@ export class EconomySystem {
         },
         soldNote: '今天卖完了',
       }];
-      // 白萝卜：买入/回收各一个价（2026-10-29 设定：进货 4~10、回收 2~12），都按人按天固定；下周一没卖全烂
-      const date = this.ctx.date();
-      const nameHash = hashName(this.ctx.playerName() || '游客');
-      const dayIdx = dayOfYear(date);
-      const rBuy = radishBuyPrice(nameHash, dayIdx);
-      const rSell = radishSellPrice(nameHash, dayIdx);
-      const wd = WEEKDAY_CN[weekdayOf(date)];
-      if (isMonday(date)) {
-        goods.push({
-          id: WHITE_RADISH, price: rBuy,
-          note: `${wd}进货价 · 下周一没卖会烂`,
-        });
-      }
-      goods.push({
-        id: WHITE_RADISH, price: rSell, sellPrice: rSell,
-        label: `白萝卜回收（今天 ${fmtCoins(rSell)}/个）`,
-        have: () => this.ctx.inventory()?.countOf(WHITE_RADISH) ?? 0,
-      });
       this.shopPanel?.open('黑色售卖机', goods, (g) => g.stock?.(),
         '今天的货卖完了，明天再来碰碰运气吧');
       return;
@@ -111,6 +91,11 @@ export class EconomySystem {
       kind === 'special' ? SPECIAL_GOODS : kind === 'drink' ? DRINK_GOODS : STORE_GOODS,
       kind === 'store' ? (g) => remainingOf(this.quotaValue, g.id!, g.dailyLimit) : undefined,
     );
+  }
+
+  /** 临时货摊和售卖机共用买卖逻辑。库存为 0 的商品在面板上灰掉。 */
+  openStall(title: string, goods: ShopGood[]): void {
+    this.shopPanel.open(title, goods, (g) => g.stock?.());
   }
 
   /** 黑色售卖机商品一行字：直接用方块表名字 */
@@ -134,56 +119,52 @@ export class EconomySystem {
   }
 
   /** 点「购买」：先看钱、存量和背包够不够，够了扣钱发货（小战士蛋还要抽品质；皮肤走 buySkin） */
-  private buyGood(good: ShopGood): void {
+  private buyGood(good: ShopGood, n = 1): void {
+    if (!Number.isSafeInteger(n) || n < 1 || n > orderLimit(good)) return;
     const hud = this.ctx.hud()!;
     if (good.unlock) { this.buySkin(good, good.unlock); return; }
-    if (good.sellPrice !== undefined) { this.sellRadish(good); return; }
     const inv = this.ctx.inventory()!;
-    if (this.coinsValue < good.price) {
-      hud.showMessage(`岛币不够，还差 ${fmtCoins(good.price - this.coinsValue)} 岛币`, 2.5);
+    // 扣钱前再查一次库存，防止旧按钮在手册已经学全后还能扣钱。
+    const stock = good.stock?.();
+    if (stock !== undefined && stock <= 0) {
+      hud.showMessage(good.soldNote ?? '今天卖完了，明天再来吧', 2.5);
+      return;
+    }
+    const total = Math.round(good.price * n * 100) / 100;
+    if (this.coinsValue < total) {
+      hud.showMessage('岛币不够，还差 ' + fmtCoins(total - this.coinsValue) + ' 岛币', 2.5);
+      return;
+    }
+    // 自己发货的货：钱照扣，东西由这一行自己给（流浪商人的黄金 DIY 手册不进背包，买了直接学）
+    if (good.fulfil) {
+      this.addCoins(-good.price);
+      good.fulfil();
+      this.shopPanel.refresh(); // 刷新余额和刚学齐的手册
+      this.ctx.saveNow();
       return;
     }
     const id = rollGood(good);
-    if (!inv.hasRoom(id, 1)) {
+    if (!inv.hasRoom(id, n)) {
       hud.showMessage('背包满了，先腾个格子再来买', 2.5);
-      return;
-    }
-    // 黑色售卖机这类"一天一件"的货：卖掉这一件今天就收摊
-    if (good.stock && good.stock() <= 0) {
-      hud.showMessage('今天卖完了，明天再来吧', 2.5);
       return;
     }
     // 每日限量（杂货铺）：买完今天这份就明天再来，记录随档存
     if (good.dailyLimit !== undefined) {
-      if (remainingOf(this.quotaValue, id, good.dailyLimit) <= 0) {
+      if (remainingOf(this.quotaValue, id, good.dailyLimit) < n) {
         hud.showMessage(`${BLOCKS[id]?.cn ?? '这个'}今天买过了，明天再来吧`, 2.5);
         return;
       }
-      this.quotaValue = consumeQuota(this.quotaValue, id, 1);
+      this.quotaValue = consumeQuota(this.quotaValue, id, n);
     }
-    this.addCoins(-good.price);
+    this.addCoins(-total);
     // 黑色木镐带 30 点耐久，别的商品照常
-    inv.add(id, 1, id === BLACK_PICKAXE ? BLACK_PICK.USES : undefined);
+    inv.add(id, n, id === BLACK_PICKAXE ? BLACK_PICK.USES : undefined);
     hud.refreshHotbar(inv, this.ctx.slot());
     this.shopPanel?.refreshCoins();     // 余额
     this.shopPanel?.refresh();          // 限量买点/按钮灰亮
     const name = BLOCKS[id]?.cn ?? '东西';
-    hud.showMessage(id === good.id ? `买到 ${name}！` : `叮——抽到了${name}！`, 2.5);
+    hud.showMessage(id === good.id ? `买到 ${name}${n > 1 ? ' × ' + n : ''}！` : `叮——抽到了${name}！`, 2.5);
     good.afterBuy?.();
-    this.ctx.saveNow();
-  }
-
-  /** 黑色售卖机的白萝卜回收行：手里有多少卖多少，按今天这台机器的回收价结账 */
-  private sellRadish(good: ShopGood): void {
-    const inv = this.ctx.inventory()!;
-    const hud = this.ctx.hud()!;
-    const count = inv.countOf(WHITE_RADISH);
-    if (count <= 0) { hud.showMessage('你手里一个白萝卜也没有', 2.5); return; }
-    inv.take(WHITE_RADISH, count);
-    this.addCoins(count * good.sellPrice!);
-    hud.showMessage(`卖出 ${count} 个白萝卜，赚了 ${fmtCoins(count * good.sellPrice!)} 岛币！`, 3);
-    hud.refreshHotbar(inv, this.ctx.slot());
-    this.shopPanel?.refresh();
     this.ctx.saveNow();
   }
 

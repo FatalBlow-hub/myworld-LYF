@@ -21,10 +21,10 @@ import { CHIP, COMPUTER, ENDLESS_BLOCK, ENDLESS_PICKAXE, ICE_CREAM, ICE_CREAM_MA
 import { TEA_BLOCKS, TEA_IDS, TEA_PLANT } from './tea';
 import { ARMOR_BLOCKS, ARMOR_IDS } from './armor';
 import { WIND_BLOCKS, WIND_ITEM_IDS } from './wind';
+import { BERRY_BLOCKS, BERRY_CROP_NEXT, BERRY_ITEM_IDS, CROP_YIELD } from './berries';
 import { PLANK_BLOCKS, DYED_PLANK_IDS } from './planks';
 import { BOTTLE_BLOCKS, BOTTLE_SW_DEEP, BOTTLE_SW_DROWN, BOTTLE_SW_LIGHT, BOTTLE_SW_MID, BOTTLE_SW_PHANTOM, BOTTLE_WATER } from './bottles';
 import { DECO_BLOCKS, VINE_LADDER } from './deco';
-import { RADISH_BLOCKS, WHITE_RADISH } from '../economy/radish';
 import { WILLOW_BAG, WILLOW_BLOCKS, WILLOW_FLUFF, WILLOW_LEAVES, WILLOW_SAP1, WILLOW_WOOD } from './willow';
 import { LEAF_DROP_BLOCKS, MAPLE_LEAF, PETAL_SAKURA } from './leafdrops';
 import { ARENA_BLOCKS, ARENA_BOX } from './arena';
@@ -52,7 +52,7 @@ export * from './tech'; // 科技一族（blocks.tech.ts：芯片/电脑/无尽�
 export * from './tea'; // 茶一族（blocks.tea.ts：茶草/茶叶/干茶草方块/茶）同样转发
 export * from './armor'; // 盔甲一族（blocks.armor.ts：铁盔甲/金盔甲/无尽盔甲 + 血量表 ARMOR_HP）同样转发
 export * from './wind'; // 风怪一族（blocks.wind.ts：沙球/雪球 + 两本专属 DIY 手册）同样转发
-export * from '../economy/radish'; // 白萝卜（radish.ts：物品 + 价格逻辑）同样转发
+export * from './berries'; // 流浪商人这一批（blocks.berries.ts：草莓/蓝莓两样庄稼 + 盲盒）同样转发
 
 export const AIR = 0;
 export const GRASS = 1;
@@ -516,7 +516,6 @@ export const BLOCKS: Record<number, BlockDef> = {
   ...PLANK_BLOCKS,    // 染色木板一族（blocks.planks.ts）：深/浅/灵魂蓝
   ...BOTTLE_BLOCKS,   // 玻璃瓶装液体一族（blocks.bottles.ts）：一格一瓶
   ...DECO_BLOCKS,     // 装饰方块一族（blocks.deco.ts）：藤蔓梯子等
-  ...RADISH_BLOCKS,   // 白萝卜（radish.ts）：黑色售卖机周一进货的炒股道具
   ...WILLOW_BLOCKS,   // 柳树一族（blocks.willow.ts）：柳树干/柳叶/三阶段树苗/柳絮孢子/柳絮腰包
   ...LEAF_DROP_BLOCKS, // 树冠季节产物（blocks.leafdrops.ts）：樱花花瓣/枫叶
   ...ARENA_BLOCKS,    // 红焰大赛箱（blocks.arena.ts）：大厅赛事入口
@@ -530,6 +529,7 @@ export const BLOCKS: Record<number, BlockDef> = {
   ...TEA_BLOCKS,         // 茶一族（blocks.tea.ts）：茶草/茶叶/干茶草方块/茶
   ...ARMOR_BLOCKS,       // 盔甲一族（blocks.armor.ts）：铁盔甲/金盔甲/无尽盔甲（纯物品，穿在装备栏里）
   ...WIND_BLOCKS,        // 风怪一族（blocks.wind.ts）：沙球/雪球 + 沙球DIY手册/雪球DIY手册（纯物品；手册只从风怪身上掉，捡到直接学）
+  ...BERRY_BLOCKS,       // 流浪商人这一批（blocks.berries.ts）：草莓/蓝莓（籽、苗、中苗、成株、果实）+ 盲盒
   [AIR]:         { cn: '空气',   tex: { top: '', side: '' }, solid: false, seeThrough: true, hardness: 0 },
   [GRASS]:       { cn: '草方块', tex: { top: 'grass_top', side: 'grass_side', bottom: 'dirt' }, solid: true, seeThrough: false, hardness: 0.6, drop: DIRT },
   [DIRT]:        { cn: '泥土',   tex: { top: 'dirt', side: 'dirt' }, solid: true, seeThrough: false, hardness: 0.5 },
@@ -854,8 +854,6 @@ export const ALL_ITEMS = [
   ...DYED_PLANK_IDS,
   // 装饰方块（blocks.deco.ts）：藤蔓梯子，缠了藤的梯子照样能爬
   VINE_LADDER,
-  // 白萝卜（radish.ts）：周一黑市进货的炒股道具，下周一没卖会烂
-  WHITE_RADISH,
   // 四季树冠产物与柳树一族（2026-10-27）：夏挖樱花花瓣、秋挖枫叶、沙滩柳树
   PETAL_SAKURA, MAPLE_LEAF,
   // 柳条 346 已下岗（2026-10-31 设定：柳树只有叶和干），不再进创造面板；定义保留只为老档兜底
@@ -882,6 +880,8 @@ export const ALL_ITEMS = [
   ...ARMOR_IDS,
   // 风怪一族（blocks.wind.ts，2026-12-19）：沙球/雪球能拿能扔，进创造面板；两本专属手册不进（只从风怪身上掉）
   ...WIND_ITEM_IDS,
+  // 流浪商人这一批（blocks.berries.ts，2026-12-26）：草莓籽/草莓、蓝莓籽/蓝莓、盲盒进创造面板；苗/中苗/成株是长在地里的阶段，不进
+  ...BERRY_ITEM_IDS,
 ];
 
 /** 庄稼生长链：每 60 秒走一级（水稻/胡萝卜/南瓜/西瓜共用）；最后一级不在表里 = 熟透了不再长 */
@@ -898,13 +898,15 @@ export const CROP_NEXT: Record<number, number> = {
   [MELON_STAGE1]: MELON_STAGE2,
   [MELON_STAGE2]: MELON_STAGE3,
   [MELON_STAGE3]: MELON,
+  ...BERRY_CROP_NEXT, // 草莓 / 蓝莓：苗 → 中苗 → 成株（blocks.berries.ts，2026-12-26）
 };
 
-/** 挖这个方块掉几个（默认 1 个；金黄水稻收 5 或 10 粒；熟胡萝卜收 1~3 根；茶草收 2 个茶叶） */
+/** 挖这个方块掉几个（默认 1 个；金黄水稻收 5 或 10 粒；熟胡萝卜收 1~3 根；茶草收 2 个茶叶；草莓植 / 蓝莓植查 CROP_YIELD） */
 export function dropCountOf(id: number): number {
   if (id === RICE_MATURE) return Math.random() < 0.5 ? 5 : 10;
   if (id === CARROT_MATURE) return 1 + Math.floor(Math.random() * 3);
   if (id === TEA_PLANT) return 2;
+  if (CROP_YIELD[id] !== undefined) return CROP_YIELD[id];
   return 1;
 }
 

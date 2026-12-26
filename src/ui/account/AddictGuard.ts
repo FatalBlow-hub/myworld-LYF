@@ -3,7 +3,7 @@
  * 独立模块，装配在 main.ts（不碰已超标的 Game.ts）：
  *  - 自己发心跳、自己弹提醒、自己锁屏；锁屏时经 logout + reload 收尾（beforeunload 自动存档）
  *  - 服务端踢人信号走 window 事件 'addict-locked'（WS welcome.locked / addict.locked）
- *  - 用 #hud 元素存在性感知"在游戏中"（Game.begin() 时才建 HUD）
+ *  - 小岛和主菜单内的独立权益卡游戏共用账号额度
  *  - 只对登录账号生效：本地模式/未登录没有服务端额度，不启用
  */
 
@@ -28,8 +28,8 @@ const REMIND_ID = 'addict-remind';
 const fmtClock = (sec: number): string =>
   `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
-/** Game.begin() 后会建 #hud，存在即算"在游戏中" */
-const inGame = (): boolean => !!document.getElementById('hud');
+const inGame = (): boolean => !!document.getElementById('hud') ||
+  (!document.hidden && !!document.querySelector('.rc-game[data-playing]'));
 
 export class AddictGuard {
   private quota: Quota | null = null;
@@ -59,7 +59,7 @@ export class AddictGuard {
     this.showLock(banned ? '这个账号被家长停用了' : '时间到啦，强制休息', banned);
   };
 
-  /** 盯着进游戏没有：#hud 出现就开始心跳，消失就停 */
+  /** 进入游戏开始心跳，返回主菜单后停止 */
   private watchInGame(): void {
     if (this.watchTimer !== null) return;
     this.watchTimer = window.setInterval(() => {
@@ -100,6 +100,12 @@ export class AddictGuard {
   private renderBar(): void {
     const existing = document.getElementById(BAR_ID);
     if (!this.quota || this.locked || !inGame()) { existing?.remove(); return; }
+    const cards = document.querySelector<HTMLElement>('.rc-game [data-quota]');
+    if (cards) {
+      existing?.remove();
+      cards.textContent = this.quota.enabled ? '今日剩余 ' + fmtClock(this.quota.remainingSec) : '';
+      return;
+    }
     const bar = existing ?? this.createBar();
     const left = this.quota.remainingSec;
     bar.textContent = this.quota.enabled ? `⏱ 今天还剩 ${fmtClock(left)}` : '⏱ 防沉迷已关闭';

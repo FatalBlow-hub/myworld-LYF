@@ -5,12 +5,12 @@
 
 import {
   COLS, plantCn, ZOMBIES, ZKind, ALIEN_SPEED_MUL,
-  SOUL_FREEZE, SOUL_SLOW, SOUL_SLOW_RATE, SOUL_DMG, TOXIN_POISON, KNEEL_RANGE, KNEEL_EVERY, KNEEL_DMG, KNEEL_MAX_X,
+  SOUL_FREEZE, SOUL_SLOW, SOUL_SLOW_RATE, SOUL_DMG, TOXIN_POISON, KNEEL_RANGE, KNEEL_EVERY, KNEEL_DMG, KNOCK_MAX_X,
   GUNNER_KINDS, PISTOL_WALK, PISTOL_EVERY, PISTOL_DMG, PISTOL_VX, LADDER_KINDS, LETTUCE_FREEZE, GOLD_FREEZE, GOLD_DMG,
 } from './data';
 import { JADE_CART_MUL, JADE_LETT_FREEZE } from './jade-data';
 import type { PvzSim, Plant, Zombie } from './engine';
-import { tickBossZombie, isBossKind } from './boss';
+import { tickDamageWindow, tickBossZombie, isBossKind } from './boss';
 
 const SPIKE_KINDS = new Set(['spike', 'venomspike', 'icespike', 'espike', 'wspike']);
 /** 不挡路的植物：地刺那一类 + 太空西瓜黑洞（黑漩涡没有实体：僵尸直接走过去，子弹和箭也不打它） */
@@ -40,7 +40,7 @@ function fireZShot(sim: PvzSim, z: Zombie): void {
 function tickGunner(sim: PvzSim, z: Zombie, dt: number, speed: number): void {
   const col = Math.max(0, Math.min(COLS - 1, Math.floor(z.x)));
   const plant = sim.plantAt(z.row, col);
-  if (plant && !passable(plant) && Math.abs(z.x - plant.col) <= 0.6 && !plant.laddered) {
+  if (z.x <= KNOCK_MAX_X && plant && !passable(plant) && Math.abs(z.x - plant.col) <= 0.6 && !plant.laddered) {
     z.state = 'shoot'; z.walked = 0;
     z.shootT = (z.shootT ?? PISTOL_EVERY) - dt;
     if (z.shootT <= 0) { z.shootT = PISTOL_EVERY; fireZShot(sim, z); }
@@ -73,6 +73,8 @@ export function tickZShots(sim: PvzSim, dt: number): void {
 export function tickZombies(sim: PvzSim, dt: number): void {
   for (const z of sim.zombies) {
     if (z.dead) continue;
+    if (z.state === 'gone') { z.dead = true; continue; }
+    tickDamageWindow(z, dt);
     const def = ZOMBIES[z.kind];
     if (z.slowT > 0) z.slowT -= dt;
     if ((z.soulSlowT ?? 0) > 0) z.soulSlowT! -= dt;
@@ -90,11 +92,10 @@ export function tickZombies(sim: PvzSim, dt: number): void {
       if (z.x > COLS + 0.5) z.dead = true; // 魅惑队友走出草坪=退场算死亡
       continue;
     }
-    if (z.state === 'gone') { z.dead = true; continue; }
     // 地刺大招：进了 5×5 范围的僵尸被吸向地刺格子（吸的时候不能走不能吃）
     const pullSpike = sim.plants.find((q) => (q.boostT ?? 0) > 0 && SPIKE_KINDS.has(q.kind)
       && Math.abs(z.row - q.row) <= 2 && Math.abs(z.x - q.col) <= 2.2 && Math.abs(z.x - q.col) > 0.3);
-    if (z.pullX == null && pullSpike && !ZOMBIES[z.kind].flying) { z.pullX = pullSpike.col; z.pullRow = pullSpike.row; }
+    if (z.pullX == null && pullSpike && !isBossKind(z.kind) && !ZOMBIES[z.kind].flying) { z.pullX = pullSpike.col; z.pullRow = pullSpike.row; }
     if (z.pullX != null && !ZOMBIES[z.kind].flying) {
       z.x += Math.sign(z.pullX - z.x) * Math.abs(def.speed) * dt;
       if (Math.abs(z.x - z.pullX) < 0.3) { z.row = z.pullRow ?? z.row; z.pullX = undefined; z.pullRow = undefined; }
@@ -108,12 +109,12 @@ export function tickZombies(sim: PvzSim, dt: number): void {
     }
     // BOSS 站桩：机甲/飞碟/僵王/西安跪射BOSS（不吃不走，行为在 boss.ts）
     if (isBossKind(z.kind)) { tickBossZombie(sim, z, dt); continue; }
-    if (z.state === 'flee') { z.x += Math.abs(def.speed) * dt; if (z.x > COLS + 0.5) z.state = 'gone'; continue; }
+    if (z.state === 'flee') { z.x += Math.abs(def.speed) * dt; if (z.x > COLS + 0.5) { z.state = 'gone'; z.dead = true; } continue; }
     // 跪射兵马俑：前方 3 格内有植物就停下跪射，不走近身。
-    // 必须先走上草坪才会停（KNEEL_MAX_X）：草坪右边是刷怪区，停在那儿就是「看不见、子弹飞不到、还在射植物」的隐形僵尸，
+    // 必须先走上草坪才会停（KNOCK_MAX_X）：草坪右边是刷怪区，停在那儿就是「看不见、子弹飞不到、还在射植物」的隐形僵尸，
     // 这关就打不完了（2026-12-06 用户报障；被电能豆击退出草坪的也要重新走进来）
     if (z.kind === 'kneel') {
-      const tgt = z.x <= KNEEL_MAX_X ? kneelTarget(sim, z) : undefined;
+      const tgt = z.x <= KNOCK_MAX_X ? kneelTarget(sim, z) : undefined;
       if (tgt) {
         z.state = 'kneel';
         z.shootT = (z.shootT ?? KNEEL_EVERY) - dt;
@@ -131,7 +132,7 @@ export function tickZombies(sim: PvzSim, dt: number): void {
     const aheadCol = z.state === 'back' ? Math.ceil(z.x) : Math.floor(z.x);
     const plant = sim.plantAt(z.row, Math.max(0, Math.min(COLS - 1, aheadCol)));
     const isSpike = plant && passable(plant);
-    const blocking = !!plant && !isSpike && Math.abs(z.x - plant.col) <= 0.6 && !plant.laddered && !ZOMBIES[z.kind].flying;
+    const blocking = z.x <= KNOCK_MAX_X && !!plant && !isSpike && Math.abs(z.x - plant.col) <= 0.6 && !plant.laddered && !ZOMBIES[z.kind].flying;
     // 木梯僵尸/铁梯僵尸（伦敦）：碰到挡路的植物就架梯子翻过去不啃——对所有植物都管用（2026-12-06 用户定；
     // 原来只限坚果/竹盾/铁坚果/坚俑和三种壳）。梯子一次性，用完再碰别的植物只能硬啃；
     // 地刺类不挡路，僵尸本来就走过去，轮不到架梯子

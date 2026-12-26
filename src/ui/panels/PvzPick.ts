@@ -5,7 +5,8 @@
  *  带了哪些卡、开战、返回还是 PvzPanel 的事。 */
 
 import { PLANTS, PlantKind } from './pvz/data';
-import { plantHome } from './pvz/pool';
+import { token, lineup } from './pvz/art/book';
+import { box, text, honey, cream } from './pvz/art/ink';
 import { PVZ_W, PVZ_H } from './pvz/draw';
 
 const COLS = 4;                  // 每行 4 张卡（400 宽放得下）
@@ -14,7 +15,7 @@ const STEP_X = 97, STEP_Y = 52;  // 卡片间距（横 / 纵）
 const PAD_X = 8;                 // 第一列卡片的左缘
 const LIST_Y = 100;              // 没滚动时第一行卡片的 y
 const TOP = 94, BOTTOM = 500;    // 列表可视区的上下边：上面是标题，下面是出战名单和开战按钮
-const BG = '#101c2a';            // 选卡页底色（边缘渐隐用它）
+const BG = '#133c37';            // 选卡页底色（边缘渐隐用它）
 const DRAG_SLOP = 8;             // 按下后动过这么多像素才算拖动（不然算点击）
 const FLING_FRICTION = 5;        // 松手后的惯性：速度每秒乘 e^-5
 const FLING_MIN = 40;            // 惯性速度掉到这个数以下就停（像素/秒）
@@ -131,21 +132,7 @@ export class PickList {
     list.forEach((k, i) => {
       const x = PAD_X + (i % COLS) * STEP_X, y = LIST_Y + Math.floor(i / COLS) * STEP_Y - this.scroll;
       if (y > BOTTOM || y + CARD_H < TOP) return;
-      const at = picked.indexOf(k), on = at >= 0, home = plantHome(k);
-      const d = PLANTS[k], name = d.cn; // 卡上写卡自己的名字：外星来客的太空版是独立的卡（表在 space-data.ts），带到哪个世界都叫太空名
-      c.fillStyle = on ? '#3a7a3a' : '#1a2a3a';
-      c.fillRect(x, y, CARD_W, CARD_H);
-      c.fillStyle = home.color; c.fillRect(x, y, 3, CARD_H); // 左边一条色带 = 出身世界
-      c.strokeStyle = on ? '#ffd700' : '#345';
-      c.lineWidth = on ? 3 : 1; c.strokeRect(x, y, CARD_W, CARD_H); c.lineWidth = 1;
-      c.fillStyle = d.color; c.fillRect(x + 8, y + 4, 13, 13);
-      c.fillStyle = '#fff'; c.font = `bold ${name.length > 5 ? 8 : 10}px sans-serif`; c.textAlign = 'left';
-      c.fillText(name, x + 24, y + 14);
-      c.fillStyle = '#ffd76a'; c.font = '9px sans-serif';
-      c.fillText(`${PLANTS[k].cost} ${PLANTS[k].cur === 'gems' ? '翡翠石' : '阳光'}`, x + 9, y + 38); // 翡翠之城的植物标翡翠石，其余标阳光
-      c.fillStyle = home.color; c.font = '8px sans-serif'; c.textAlign = 'right';
-      c.fillText(home.cn, x + CARD_W - 5, y + 38); // 右下角标出身
-      if (on) { c.fillStyle = '#ffd700'; c.font = 'bold 11px sans-serif'; c.fillText(`${at + 1}`, x + CARD_W - 5, y + 14); }
+      token(c, k, x, y, CARD_W, CARD_H, picked.indexOf(k));
     });
     c.restore();
     // 上下边缘渐隐：那边还有卡片就淡出一截，提示可以接着滑；右边一根滚动条
@@ -157,15 +144,16 @@ export class PickList {
       c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(PVZ_W - 6, TOP + (h - thumb) * (this.scroll / this.max), 4, thumb);
     }
     // 出战名单：卡片可能滑到屏幕外了，这里一眼看全带了什么；点名字 = 取消带它
-    c.fillStyle = '#0a1420'; c.fillRect(4, 504, PVZ_W - 8, 50);
-    c.strokeStyle = '#234'; c.strokeRect(4, 504, PVZ_W - 8, 50);
-    c.fillStyle = '#8ab'; c.font = '9px sans-serif'; c.textAlign = 'left';
-    c.fillText(`出战名单 ${picked.length}/${max}（点名字取消）`, 10, 516);
+    lineup(c, picked, list.length);
+    text(c, this.max > 0 ? '上下滑动或滚动鼠标查看更多植物' : '开战时会记住这次的出战名单', 200, 618, 11, '#b4e5d4');
+    box(c, 4, 504, PVZ_W - 8, 50, 8, '#103437', '#407765', 1);
+    text(c, '出战名单  ' + picked.length + ' / ' + max, 11, 514, 10, honey, 154, '', 'left');
+    text(c, '点名字取消', 387, 514, 10, '#b4decb', 128, '', 'right');
     picked.forEach((k, i) => {
       const x = PAD_X + (i % CHOSEN_ROW) * CHOSEN_STEP, y = CHOSEN_Y + Math.floor(i / CHOSEN_ROW) * CHOSEN_H;
-      c.fillStyle = '#ffd700'; c.font = '9px sans-serif'; c.fillText(`${i + 1}`, x, y + 11);
-      c.fillStyle = PLANTS[k].color; c.fillRect(x + 9, y + 3, 7, 8);
-      c.fillStyle = '#fff'; c.font = 'bold 9px sans-serif'; c.fillText(PLANTS[k].cn, x + 19, y + 11);
+      box(c, x, y, 74, 13, 4, '#245750');
+      text(c, i + 1, x + 7, y + 7, 9, honey, 11);
+      text(c, PLANTS[k].cn, x + 43, y + 7, 9.5, cream, 57);
     });
   }
 

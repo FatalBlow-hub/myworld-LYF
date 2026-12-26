@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { ANIMAL } from '../../config';
-import { BLOCKS, BLOOD_MEAT, COBBLE_SHARD, COAL_FIRESTARTER, DIY_MANUAL, DYE_BLOOD, HYDROGEN_FIRESTARTER, LAVA_BUCKET, MANG_FIRESTARTER, SOUL_FIRESTARTER, STAR_FIRESTARTER, STAR_SHARD } from '../../world/blocks/Block';
+import { BLIND_BOX, BLUEBERRY, BLUEBERRY_SEED, BLOCKS, BLOOD_MEAT, STRAWBERRY, STRAWBERRY_SEED, COBBLE_SHARD, COAL_FIRESTARTER, DIY_MANUAL, DYE_BLOOD, HYDROGEN_FIRESTARTER, LAVA_BUCKET, MANG_FIRESTARTER, SOUL_FIRESTARTER, STAR_FIRESTARTER, STAR_SHARD } from '../../world/blocks/Block';
 import { World } from '../../world/World';
 import { PlayerBody } from '../../player/motion/Physics';
 
@@ -12,7 +12,7 @@ const COLLECT_DIST = 0.6;  // 多近算捡到
 const MAGNET_SPEED = 5;
 
 export class ItemDrop {
-  readonly mesh: THREE.Mesh;
+  readonly mesh: THREE.Mesh | THREE.Sprite;
   x: number; y: number; z: number;
   private vy = 3;
   dead = false;
@@ -23,16 +23,19 @@ export class ItemDrop {
   pc?: number;
   private spin = Math.random() * Math.PI * 2;
 
-  constructor(public itemId: number, public count: number, x: number, y: number, z: number) {
+  constructor(public itemId: number, public count: number, x: number, y: number, z: number, art?: THREE.Texture) {
     // 小方块 + 物品颜色
     const c = BLOCKS[itemId]?.tex.side ? guessColor(itemId) : 0xffffff;
     // 会发光的物品（星星碎片）：自发光材质，黑夜里也亮晶晶
     const glow = BLOCKS[itemId]?.glow;
-    this.mesh = new THREE.Mesh(
+    this.mesh = art ? new THREE.Sprite(new THREE.SpriteMaterial({
+      map: art, alphaTest: .35, transparent:false, toneMapped:false
+    })) : new THREE.Mesh(
       new THREE.BoxGeometry(SIZE, SIZE, SIZE),
       new THREE.MeshLambertMaterial({ color: c, emissive: glow ? c : 0x000000 }),
     );
-    this.mesh.castShadow = true;
+    if(art)this.mesh.scale.setScalar(SIZE*1.55);
+    else this.mesh.castShadow = true;
     this.x = x; this.y = y; this.z = z;
     this.mesh.position.set(x, y + SIZE / 2, z);
   }
@@ -65,8 +68,18 @@ export class ItemDrop {
     }
 
     this.mesh.position.set(this.x, this.y + SIZE / 2 + Math.sin(this.spin * 0.6) * 0.05, this.z);
-    this.mesh.rotation.y = this.spin;
+    if(this.mesh instanceof THREE.Sprite){
+      this.mesh.material.rotation=Math.sin(this.spin*.85)*.115;
+      const pop=Math.min(1,this.age*5);
+      this.mesh.scale.setScalar(SIZE*(1.4+.17*pop+.08*Math.sin(this.spin)));
+    }else this.mesh.rotation.y = this.spin;
     return false;
+  }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    if (this.mesh instanceof THREE.Mesh)this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
   }
 
   /** 背包满/装不下：把剩下这堆弹开，几秒内不再往玩家身上飞（东西留在地上，不凭空消失） */
@@ -91,6 +104,9 @@ function guessColor(id: number): number {
     114: 0xcfcfcf, 115: 0xf0c030, 116: 0x4fc3dd, // 铁锭 金锭 蓝钻石
     [BLOOD_MEAT]: 0x5a1510, [DYE_BLOOD]: 0x5a1510, // 血尸掉的：暗血红
     [STAR_SHARD]: 0xbfe8ff, // 星星碎片：青白发光色
+    [STRAWBERRY]: 0xe23b4e, [STRAWBERRY_SEED]: 0xe8cf74, // 草莓：亮红；草莓籽：鹅黄（流浪商人这一批，2026-12-26）
+    [BLUEBERRY]: 0x3f63c8, [BLUEBERRY_SEED]: 0x6b5236, // 蓝莓：宝蓝；蓝莓籽：深褐
+    [BLIND_BOX]: 0xc98b4b, // 盲盒：纸箱棕
     125: 0x6f9f3a, 126: 0x9fdcf8, // 腌菜桶绿色、氢气瓶浅蓝
     74: 0x8a9098, 75: 0x7d848e,   // 化学拆解器、氢气引擎：铁壳色
     127: 0x1c1c1e, 128: 0x26262a, 129: 0x3e6b2e, // 橡胶、轮子黑色系，坦克绿

@@ -101,7 +101,7 @@ export function tickPlants(sim: PvzSim, dt: number): void {
     if (p.kind === 'catapult' && inRow.length && p.t >= (boosted ? beanInt : sim.atkInterval(2.0))) {
       p.t = 0;
       const z = inRow.sort((a, b) => a.x - b.x)[0];
-      sim.projs.push({ kind: 'knife', row: p.row, x: p.col, vx: 0, tx: z.x, dmg: 2, space: p.space && Math.random() < 0.25 }); // 抛物线直达落点，不被坚果挡；超时空投手 25% 太空弹
+      sim.projs.push({ kind: 'knife', launchCol: p.col, row: p.row, x: p.col, vx: 0, tx: z.x, dmg: 2, space: p.space && Math.random() < 0.25 }); // 抛物线直达落点，不被坚果挡；超时空投手 25% 太空弹
     }
     if (p.kind === 'dandelion' && inRow.length && p.t >= (boosted ? beanInt : sim.atkInterval(3.5))) {
       p.t = 0;

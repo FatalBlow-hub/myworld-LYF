@@ -1,5 +1,5 @@
 /** 触屏控制 — 手机/平板上显示的虚拟按键：左下摇杆管走路转向，右边按钮管挖/放/跳，
- *  顶上小按钮管 书/存/家/三/停（「三」= 切换第三/第一视角）。所有按钮最终都喂给 Controller，跟键盘按一样 */
+ *  顶排保留给、聊、书、存、家、厅、三、设、停。所有按钮最终都喂给 Controller，跟键盘按一样 */
 
 import { Action, PLAYER, TOUCH } from '../../config';
 import { Controller } from '../../player/motion/Controller';
@@ -24,38 +24,34 @@ export class TouchControls {
     root.innerHTML = `
       <div class="lookpad"></div>
       <div class="stick"><div class="stick-knob"></div></div>
-      <!-- 换格子不用 ◀▶ 了：直接点快捷栏那一格就行（见 Hud.onSlotPick），比一格格挪快得多 -->
       <div class="trow trow-slots">
-        <button class="tbtn" data-act="eat">吃</button>
-        <button class="tbtn" data-act="inventory">包</button>
+        <button class="tbtn" data-act="eat" aria-label="吃东西">吃</button>
+        <button class="tbtn" data-act="inventory" aria-label="背包">包</button>
       </div>
       <div class="tcol tcol-act">
-        <button class="tbtn big" data-act="mine">挖</button>
-        <button class="tbtn big" data-act="place">放</button>
-        <button class="tbtn" data-act="door">用</button>
+        <button class="tbtn big" data-act="mine" aria-label="挖掘或攻击">挖</button>
+        <button class="tbtn big" data-act="place" aria-label="放置">放</button>
+        <button class="tbtn" data-act="door" aria-label="使用">用</button>
       </div>
       <div class="tcol tcol-extra">
-        <button class="tbtn" data-act="jump">跳</button>
-        <button class="tbtn" data-act="descend">降</button>
+        <button class="tbtn" data-act="jump" aria-label="跳跃">跳</button>
+        <button class="tbtn" data-act="descend" aria-label="下降">降</button>
       </div>
-      <!-- 转身按钮放右下角：摇杆左右已经改成横移了，转身需要有个明确的按钮。
-           用 ↺↻ 而不是 ◀▶，免得跟下面「◀ 吃 包 ▶」那排的换格子键撞脸 -->
       <div class="trow trow-turn">
-        <button class="tbtn sm" data-act="turnLeft">↺</button>
-        <button class="tbtn sm" data-act="turnRight">↻</button>
+        <button class="tbtn sm" data-act="turnLeft" aria-label="左转">↺</button>
+        <button class="tbtn sm" data-act="turnRight" aria-label="右转">↻</button>
       </div>
       <div class="trow trow-top">
-        <button class="tbtn sm" data-act="give">给</button>
-        <button class="tbtn sm" data-act="chat">聊</button>
-        <button class="tbtn sm" data-act="book">书</button>
-        <button class="tbtn sm" data-act="save">存</button>
-        <button class="tbtn sm" data-act="respawn">家</button>
-        <button class="tbtn sm" data-act="hall">厅</button>
-        <button class="tbtn sm" data-act="toggleView">三</button>
-        <button class="tbtn sm" data-act="settings">设</button>
-        <button class="tbtn sm" data-act="pause">停</button>
+        <button class="tbtn sm" data-act="give" aria-label="赠送物品">给</button>
+        <button class="tbtn sm" data-act="chat" aria-label="聊天">聊</button>
+        <button class="tbtn sm" data-act="book" aria-label="制作手册">书</button>
+        <button class="tbtn sm" data-act="save" aria-label="保存进度">存</button>
+        <button class="tbtn sm" data-act="respawn" aria-label="回家">家</button>
+        <button class="tbtn sm" data-act="hall" aria-label="大厅或岛屿">厅</button>
+        <button class="tbtn sm" data-act="toggleView" aria-label="切换视角">三</button>
+        <button class="tbtn sm" data-act="settings" aria-label="设置">设</button>
+        <button class="tbtn sm" data-act="pause" aria-label="暂停">停</button>
       </div>
-      <div class="rotate-tip">横过来玩更舒服～</div>
     `;
 
     // —— 普通按钮：按下 = 键盘按下，抬手 = 抬起（setPointerCapture 保证手指划出按钮也能收到抬手） ——

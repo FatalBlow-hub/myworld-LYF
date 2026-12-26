@@ -1,6 +1,9 @@
+import { SkinTrim } from '../../render/art/SkinTrim';
+import { Outfit } from '../../render/art/Outfit';
+import type { Slots } from '../../world/blocks/Block';
 /** 人物模型（Character） — 史蒂夫 / 艾力克斯的 3D 方块小人
  *
- *  头 + 身体 + 双臂 + 双腿，六个方块按 64×64 皮肤贴图逐面贴（正面是脸、背面是头发），
+ *  头 + 身体 + 双臂 + 双腿，六个方块按 64×64 逻辑布局逐面贴双倍分辨率的皮肤（正面是脸、背面是头发），
  *  尺寸照着玩家身高 1.8 格定（皮肤上 1 像素 = 0.05625 格），和僵尸一样高。
  *  背包里的小人预览、访岛时见到的岛主都用这个模型，改一处两边一起变。
  */
@@ -12,11 +15,9 @@ import {
   LEG_LEFT_RECTS, LEG_RIGHT_RECTS, SKIN_SIZE, TORSO_RECTS, characterSkin,
 } from '../../render/textures/SkinTextures';
 
-/** 人物形象：史蒂夫、艾力克斯（默认送的），海晶/末影/血月史蒂夫、白衣使者（售卖机买的皮肤） */
-export type CharacterKind = 'steve' | 'alex' | 'prismarine' | 'ender' | 'bloodmoon' | 'white' | 'tech' | 'crystal' | 'dog' | 'rainbow' | 'ghost' | 'pumpkin';
-
 /** 所有人物，按背包里「人物」按钮循环切换的顺序排 */
-export const CHARACTER_KINDS: readonly CharacterKind[] = ['steve', 'alex', 'prismarine', 'ender', 'bloodmoon', 'white', 'tech', 'crystal', 'dog', 'rainbow', 'ghost', 'pumpkin'];
+export const CHARACTER_KINDS = ['steve', 'alex', 'prismarine', 'ender', 'bloodmoon', 'white', 'tech', 'crystal', 'dog', 'rainbow', 'ghost', 'pumpkin', 'starfox'] as const;
+export type CharacterKind = typeof CHARACTER_KINDS[number];
 
 export const isCharacterKind = (v: unknown): v is CharacterKind =>
   typeof v === 'string' && (CHARACTER_KINDS as readonly string[]).includes(v);
@@ -35,6 +36,7 @@ export const CHARACTER_NAMES: Record<CharacterKind, string> = {
   rainbow: '彩色史蒂夫',
   ghost: '史蒂夫鬼版·万圣节',
   pumpkin: '史蒂夫南瓜头版·万圣节',
+  starfox: '星邮小狐',
 };
 
 /** 皮肤上 1 像素 = 多少格：模型 32 像素高，正好等于玩家身高 */
@@ -51,7 +53,7 @@ export function pickCharacter(name: string): CharacterKind {
 export interface CharacterModel {
   readonly group: THREE.Group;
   /** 每帧调用：呼吸、摆臂、脑袋东张西望 */
-  update(dt: number): void;
+  update(dt:number,armor?:Slots,speed?:number,attack?:boolean,skating?:boolean):void;
   /** 转身面向世界坐标 (x, z)（访岛见面时看着访客） */
   faceTo(x: number, z: number): void;
   /** 不再用时释放几何体与材质 */
@@ -122,6 +124,9 @@ class BlockCharacter implements CharacterModel {
   private readonly head = new THREE.Group();
   private readonly armRight = new THREE.Group();
   private readonly armLeft = new THREE.Group();
+  private legs:THREE.Group[]=[];
+  private equipment=new Outfit(this.body,this.head,this.armRight,this.armLeft,this.legs);
+  private readonly trim: SkinTrim;
   private readonly parts: THREE.BufferGeometry[] = [];
   private readonly material: THREE.MeshLambertMaterial;
   private tag: { sprite: THREE.Sprite; dispose: () => void } | null = null;
@@ -152,8 +157,10 @@ class BlockCharacter implements CharacterModel {
       leg.position.set(x, 12 * PX, 0);
       leg.add(this.mesh(4 * PX, 12 * PX, 4 * PX, rects, -6 * PX));
       this.sway.add(leg);
+      this.legs.push(leg);
     }
     this.group.add(this.sway);
+    this.trim = new SkinTrim(kind, this.body, this.head, PX);
 
     if (name) {
       this.tag = makeNameTag(name);
@@ -172,7 +179,7 @@ class BlockCharacter implements CharacterModel {
     return m;
   }
 
-  update(dt: number): void {
+  update(dt:number,armor?:Slots,speed=0,attack=false,skating=false): void {
     this.t += dt;
     const t = this.t;
     this.sway.position.y = Math.sin(t * 1.5) * 0.012;          // 呼吸：整个人轻轻起伏
@@ -180,6 +187,8 @@ class BlockCharacter implements CharacterModel {
     this.armLeft.rotation.x = -Math.sin(t * 1.5) * 0.05;
     this.head.rotation.y = Math.sin(t * 0.55) * 0.32;          // 脑袋慢慢左右看
     this.head.rotation.x = Math.sin(t * 0.9) * 0.05;
+    this.trim.update(t, armor);
+    if(armor)this.equipment.update(dt,armor,dt*speed,attack,skating);
   }
 
   faceTo(x: number, z: number): void {

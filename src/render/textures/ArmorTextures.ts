@@ -1,11 +1,9 @@
 /** 盔甲贴图 — 铁盔甲 / 金盔甲 / 无尽盔甲的图标（一件胸甲：两只肩护 + 一块护胸，领口和腋下留空） */
 
 import { Painter, TILE } from './TextureUtils';
+import RAINBOW from '../art/endlessColors.json';
 
 export const ARMOR_TILE_NAMES = ['armor_iron', 'armor_gold', 'armor_endless'];
-
-/** 无尽盔甲从上往下的彩虹带（和无尽之剑/无尽之镐的剑刃、镐头是同一组颜色） */
-const RAINBOW = ['#e84545', '#f08a2e', '#f0d43a', '#5ec84a', '#3ac8c8', '#4a7ae8', '#8a4ae8'];
 
 /** 画一件胸甲：col(dy) 给出第 dy 行用什么颜色。肩护占第 2~4 行、护胸占第 5~13 行 */
 const chestplate = (c: CanvasRenderingContext2D, x: number, y: number, col: (dy: number) => string, edge?: { light: string; dark: string }): void => {

@@ -1,6 +1,6 @@
 /** 生物战斗 — 玩家挥拳/用玻璃锥/拿剑攻击，并处理羊/猫的 M 键互动，以及拿胡萝卜驯服腐败老鼠 */
 
-import { ANIMAL, CONE, HAMSTER } from '../../config';
+import { ANIMAL, CONE, HAMSTER, MELEE_BUFFER } from '../../config';
 import { BLOCKS, CARROT, GLASS_CONE, LEAD_ROPE, ROPE, SWORD_OF } from '../../world/blocks/Block';
 import { PlayerBody } from '../../player/motion/Physics';
 import { Controller } from '../../player/motion/Controller';
@@ -12,6 +12,8 @@ import { Zombie } from '../../entities/mobs/Zombie';
 
 export class MobCombat {
   private hitCooldown = 0;
+  private queued?: MobHit['mob'];
+  struck = false;
 
   constructor(
     private controller: Controller,
@@ -24,19 +26,25 @@ export class MobCombat {
   ) {}
 
   update(
-    mob: MobHit, body: PlayerBody, dt: number, useSheep: (sheep: Animal) => void,
+    mob: MobHit | null, body: PlayerBody, dt: number, useSheep: (sheep: Animal) => void,
     useAnimalRope?: (animal: Animal) => void,
   ): void {
+    this.struck = false;
     this.hitCooldown = Math.max(0, this.hitCooldown - dt);
-    if (this.controller.isDown('mine') && this.hitCooldown <= 0) {
-      // 2026-12-18 用户定：剑必须放装备栏第 3 格才生效，拿在手上（快捷栏）不再生效
-      const weapon = this.inventory.weapon;
-      const sword = weapon ? SWORD_OF[weapon.id] : undefined;
+    // 移开准星也走冷却。只记住同一目标、冷却末尾的一次轻点，离开目标即取消。
+    if (!mob || mob.mob.dead) { this.queued = undefined; return; }
+    if (this.queued !== mob.mob) this.queued = undefined;
+    const weapon = this.inventory.weapon;
+    const sword = weapon ? SWORD_OF[weapon.id] : undefined;
+    const inReach = sword?.reach === undefined || mob.dist <= sword.reach;
+    if (!inReach) this.queued = undefined;
+    if (this.controller.take('mine') && this.hitCooldown <= MELEE_BUFFER && inReach) this.queued = mob.mob;
+    if (inReach && (this.controller.isDown('mine') || this.queued) && this.hitCooldown <= 1e-9) {
+      this.queued = undefined;
+      this.struck = true;
       // 樱花剑出手更快（0.33 秒一刀），其余武器跟空手同节奏（0.4 秒）
       this.hitCooldown = sword?.cooldown ?? ANIMAL.HIT_COOLDOWN;
-      // 樱花剑只够得到 3 格：够不着算空挥——不掉耐久、也不伤怪
-      const outOfReach = !!sword && sword.reach !== undefined && mob.dist > sword.reach;
-      if (sword && !outOfReach) {
+      if (sword) {
         let dmg = ANIMAL.PUNCH_DAMAGE * sword.mult * this.atkMult();
         // 血腥之剑：20% 概率这一刀变 4 倍
         if (sword.critChance && sword.critMult && Math.random() < sword.critChance) {

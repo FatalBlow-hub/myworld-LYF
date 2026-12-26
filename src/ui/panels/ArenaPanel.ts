@@ -3,6 +3,8 @@
  *  两张玩法卡：极限季节挑战（本版可用，分冰天雪地 / 星空的世界）与全年 CS 大赛（占位）。
  *  报名是两段确认：点一次只是上膛，5 秒内再点一次才真扣岛币进图，免得误触。 */
 
+import { panelTitle } from '../theme/panelTitle';
+import { itemIcon } from '../hud/itemIcon';
 import { ARENA, CS } from '../../config';
 import { PISTOL } from '../../world/blocks/Block';
 import { Atlas } from '../../render/textures/Textures';
@@ -87,11 +89,11 @@ export class ArenaPanel {
     const title = document.createElement('p');
     title.className = 'inv-sub';
     title.textContent = `🔥 红焰大赛箱 · 余额 ${fmtCoins(this.coins())} 岛币 · 当前${SEASON_CN[season]}季`;
-    this.win.appendChild(title);
+    this.win.append(panelTitle(title, 'globe', () => this.close()));
 
     const head = document.createElement('p');
     head.className = 'inv-sub';
-    head.style.cssText = 'text-align:left;color:#ffd24a;';
+    head.style.cssText = 'text-align:left;color:var(--headline);';
     head.textContent = `极限季节挑战（报名 ${ARENA.FEE} 岛币，撑满 ${ARENA.SECONDS} 秒得 ${ARENA.REWARD} 岛币）`;
     this.win.appendChild(head);
 
@@ -99,7 +101,7 @@ export class ArenaPanel {
 
     const csHead = document.createElement('p');
     csHead.className = 'inv-sub';
-    csHead.style.cssText = 'text-align:left;color:#8fe8ff;margin-top:10px;';
+    csHead.style.cssText = 'text-align:left;color:var(--headline);margin-top:10px;';
     csHead.textContent = `全年 CS 大赛（报名 ${CS.FEE} 岛币，五局三胜，整套打赢得 ${CS.REWARD} 岛币）`;
     this.win.appendChild(csHead);
     for (const c of CS_MODES) this.win.appendChild(this.makeCsRow(c));
@@ -122,14 +124,14 @@ export class ArenaPanel {
     row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 2px;text-align:left;';
 
     const img = document.createElement('img');
-    img.src = this.atlas.iconFor(m.icon);
+    img.src = itemIcon(this.atlas, m.icon);
     img.style.cssText = 'width:32px;height:32px;image-rendering:pixelated;';
     row.appendChild(img);
 
     const text = document.createElement('div');
     text.style.cssText = 'flex:1;font-size:13px;line-height:1.5;';
     const opened = arenaOpen(m.kind, season);
-    text.innerHTML = `<b>${m.name}</b><br><span style="color:#bbb">${m.desc} · 开放季节 ${m.open}</span>`;
+    text.innerHTML = `<b>${m.name}</b><br><span style="color:var(--muted)">${m.desc} · 开放季节 ${m.open}</span>`;
     row.appendChild(text);
 
     const btn = document.createElement('button');
@@ -164,13 +166,13 @@ export class ArenaPanel {
     row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 2px;text-align:left;';
 
     const img = document.createElement('img');
-    img.src = this.atlas.iconFor(PISTOL);
+    img.src = itemIcon(this.atlas, PISTOL);
     img.style.cssText = 'width:32px;height:32px;image-rendering:pixelated;';
     row.appendChild(img);
 
     const text = document.createElement('div');
     text.style.cssText = 'flex:1;font-size:13px;line-height:1.5;';
-    text.innerHTML = `<b>${c.name}</b><br><span style="color:#bbb">${c.desc} · 开赛送手枪 + 32 发子弹</span>`;
+    text.innerHTML = `<b>${c.name}</b><br><span style="color:var(--muted)">${c.desc} · 开赛送手枪 + 32 发子弹</span>`;
     row.appendChild(text);
 
     const btn = document.createElement('button');

@@ -22,35 +22,31 @@ export class BoardPanel {
 
   constructor() {
     this.el = document.createElement('div');
+    this.el.className = 'inv-overlay';
     Object.assign(this.el.style, {
       position: 'fixed', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center',
       background: 'rgba(0,0,0,0.45)', zIndex: '60',
     } as Partial<CSSStyleDeclaration>);
 
     const card = document.createElement('div');
-    Object.assign(card.style, {
-      width: 'min(92vw, 460px)', maxHeight: '76vh', display: 'flex', flexDirection: 'column', gap: '10px',
-      padding: '16px', borderRadius: '14px', background: 'var(--panel-bg, #23283a)', color: 'var(--text, #f2f4f8)',
-      boxShadow: '0 12px 40px rgba(0,0,0,0.45)', fontFamily: 'inherit',
-    } as Partial<CSSStyleDeclaration>);
-
+    card.className = 'board-card';
     this.titleEl = document.createElement('div');
-    Object.assign(this.titleEl.style, { fontSize: '17px', fontWeight: '700' });
+    this.titleEl.className = 'settings-title';
 
     this.listEl = document.createElement('div');
     Object.assign(this.listEl.style, {
       flex: '1', minHeight: '160px', overflowY: 'auto', fontSize: '14px', lineHeight: '1.6',
-      background: 'rgba(0,0,0,0.22)', borderRadius: '10px', padding: '10px', whiteSpace: 'pre-wrap',
+      background: 'var(--inset)', borderRadius: '10px', padding: '10px', whiteSpace: 'pre-wrap',
     } as Partial<CSSStyleDeclaration>);
 
     this.toEl = document.createElement('input');
     this.toEl.placeholder = '收信人（玩家名字）';
     this.toEl.maxLength = 16;
-    Object.assign(this.toEl.style, { display: 'none', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(0,0,0,0.25)', color: 'inherit' } as Partial<CSSStyleDeclaration>);
+    Object.assign(this.toEl.style, { display: 'none', padding: '8px 10px', borderRadius: '8px', border: '2px solid #af8259', background: '#fffef7', color: 'inherit' } as Partial<CSSStyleDeclaration>);
 
     this.inputEl = document.createElement('input');
     this.inputEl.maxLength = 80;
-    Object.assign(this.inputEl.style, { padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(0,0,0,0.25)', color: 'inherit' } as Partial<CSSStyleDeclaration>);
+    Object.assign(this.inputEl.style, { padding: '8px 10px', borderRadius: '8px', border: '2px solid #af8259', background: '#fffef7', color: 'inherit' } as Partial<CSSStyleDeclaration>);
     this.inputEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); void this.send(); }
       e.stopPropagation(); // 别让输入框里的按键跑到游戏快捷键上
@@ -63,11 +59,11 @@ export class BoardPanel {
     Object.assign(row.style, { display: 'flex', gap: '8px' } as Partial<CSSStyleDeclaration>);
     const sendBtn = document.createElement('button');
     sendBtn.textContent = '发送';
-    Object.assign(sendBtn.style, { padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#3d7bd6', color: '#fff', cursor: 'pointer' } as Partial<CSSStyleDeclaration>);
+    Object.assign(sendBtn.style, { padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#377536', color: '#fff', cursor: 'pointer' } as Partial<CSSStyleDeclaration>);
     sendBtn.onclick = () => void this.send();
     const closeBtn = document.createElement('button');
     closeBtn.textContent = '关闭';
-    Object.assign(closeBtn.style, { padding: '8px 16px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.25)', background: 'transparent', color: 'inherit', cursor: 'pointer' } as Partial<CSSStyleDeclaration>);
+    Object.assign(closeBtn.style, { padding: '8px 16px', borderRadius: '8px', border: '2px solid #af8259', background: 'transparent', color: 'inherit', cursor: 'pointer' } as Partial<CSSStyleDeclaration>);
     closeBtn.onclick = () => this.close();
     row.appendChild(this.inputEl);
     row.appendChild(sendBtn);

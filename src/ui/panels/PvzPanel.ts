@@ -6,11 +6,14 @@
  *  卡池怎么排在 pvz/pool.ts，滚动和排版在 PvzPick.ts。 */
 
 import { PvzSim } from './pvz/engine';
-import { LEVELS, VENOM_FROM, VENOM_COL, PLANTS, LONDON_FROM, XIAN_FROM, JADE_FROM, ALIEN_FROM, WILD_FROM, WILD_ORANGE_FROM, META_UNLOCKS, PvzProgress, PlantKind, bossCoins } from './pvz/data';
+import { LEVELS, VENOM_FROM, VENOM_COL, LONDON_FROM, XIAN_FROM, JADE_FROM, ALIEN_FROM, WILD_FROM, WILD_ORANGE_FROM, META_UNLOCKS, PvzProgress, PlantKind } from './pvz/data';
 import { ownedCards, GAME_TABS, worldsLeft, PvzWorld } from './pvz/pool';
 import { PickList } from './PvzPick';
-import { JADE_BOSS_COINS, JADE_BOSS_TEA } from './pvz/jade-data';
-import { drawPvz, cellAt, cardAt, boostAt, sunAt, beanAt, PVZ_W, PVZ_H } from './pvz/draw';
+import { atlas, squad, outcome, stageCell, claimCell, TAB_X, TAB_STEP, TAB_W } from './pvz/art/book';
+import { paper, density, plate, text } from './pvz/art/ink';
+import { forget } from './pvz/art/scenery';
+import { drawPvz, cellAt, cardAt, boostAt, sunAt, beanAt, shovelAt, PVZ_W, PVZ_H } from './pvz/draw';
+import { winLine } from './pvz/result'; // 结算/通关那几句文字（2026-12-20 挪到单独文件）
 
 export interface PvzDeps {
   /** 已通关的最高关数（存档持久化） */
@@ -39,8 +42,6 @@ export interface PvzDeps {
 
 type Stage = 'levels' | 'pick' | 'play' | 'win' | 'lose';
 type GameTab = PvzWorld; // 选关分栏 = 世界；六个世界的标签表 GAME_TABS 在 pvz/pool.ts
-const PER_ROW = 5;      // 选关每行按钮数（竖屏 400 宽放 5 个）
-const TAB_X = 6, TAB_STEP = 65, TAB_W = 61; // 栏目标签的起点/间距/宽度：六个挤一排（6 + 6×65 − 4 = 392，正好收在屏幕里）
 const PICK_MAX = 10;    // 最多带 10 张卡上场
 const TOAST_T = 2;      // 面板内提示停留秒数
 const OPEN_NOTE_T = 5;  // 开面板那句提示（新电脑 / 继承了旧进度）停留秒数：比普通提示长，要让人读完
@@ -56,6 +57,7 @@ export class PvzPanel {
   private sel = -1;          // 卡片栏选中的植物卡
   private boostSel = -1;     // 选中的助力卡
   private beanMode = false;  // 点了能量豆按钮，下一株点的植物放大招
+  private shovelMode = false; // 点了铲子按钮，下一株点的植物铲掉（不退阳光，2026-12-20 用户定）
   private lvlIdx = -1;
   private resultT = 0;
   private wonFirst = true; // 这次通关能不能领通关奖励（重打已通关的关不算；这个玩家在别的电脑上领过也不算）：最后一关的奖励只发这一次
@@ -67,9 +69,9 @@ export class PvzPanel {
 
   constructor(private d: PvzDeps) {
     this.el = document.createElement('div');
-    this.el.className = 'tnt-overlay';
+    this.el.className = 'tnt-overlay garden-game';
     this.canvas = document.createElement('canvas');
-    this.canvas.width = PVZ_W; this.canvas.height = PVZ_H;
+    this.canvas.setAttribute('aria-label', '游戏内电脑，花园守卫战');
     this.el.appendChild(this.canvas);
     this.ctx = this.canvas.getContext('2d')!;
     this.el.addEventListener('click', (e) => this.onClick(e));
@@ -85,8 +87,9 @@ export class PvzPanel {
     this.stage = 'levels';
     this.sim = null;
     this.sel = -1;
-    this.boostSel = -1;
+    this.boostSel = -1; this.shovelMode = false;
     this.toastT = 0;
+    paper(this.ctx, density(window.devicePixelRatio));
     this.el.style.display = 'flex';
     this.draw();
     if (note) { this.say(note); this.toastT = OPEN_NOTE_T; }
@@ -96,6 +99,8 @@ export class PvzPanel {
     this.visible = false;
     this.sim = null;
     this.el.style.display = 'none';
+    forget(this.canvas);
+    this.canvas.width = this.canvas.height = 1;
   }
 
   /** 可玩的关卡：各世界按各自通关进度爬 */
@@ -159,7 +164,7 @@ export class PvzPanel {
     this.sim.wildOrange = !!lv2.wild && i >= WILD_ORANGE_FROM;
     this.stage = 'play';
     this.sel = -1;
-    this.boostSel = -1;
+    this.boostSel = -1; this.shovelMode = false;
   }
 
   /** 游戏内第几关（1 起）：各世界从各自第 1 关数 */
@@ -183,8 +188,8 @@ export class PvzPanel {
       const jadeLocked = this.gameTab === 'jade' && worldsLeft(this.prog()).length > 0; // 翡翠之城还没开：点了要说一声为什么
       for (let j = 0; j < list.length; j++) {
         const i = list[j];
-        const x = 35 + (j % PER_ROW) * 66, y = 104 + Math.floor(j / PER_ROW) * 56;
-        if (mx >= x && mx <= x + 52 && my >= y && my <= y + 42) {
+        const { x, y, w, h } = stageCell(j);
+        if (mx >= x && mx <= x + w && my >= y && my <= y + h) {
           if (this.playable(i)) this.startLevel(i);
           else if (jadeLocked) this.say('翡翠之城要等其它世界全部通关才开');
           this.draw(); return;
@@ -192,7 +197,7 @@ export class PvzPanel {
       }
       // 通用植物领取按钮
       for (let k = 0; k < META_UNLOCKS.length; k++) {
-        const b = this.claimCell(k);
+        const b = claimCell(k);
         if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) { this.tryClaim(k); this.draw(); return; }
       }
       return;
@@ -220,14 +225,25 @@ export class PvzPanel {
       return;
     }
     const sim = this.sim!;
-    if (beanAt(mx, my)) { this.beanMode = !this.beanMode; this.sel = -1; this.boostSel = -1; this.say(this.beanMode ? '点一株植物放大招' : '取消放大招'); return; }
+    // 铲子（2026-12-20 用户定）：点按钮拿起来，再点一株植物铲掉，不退阳光。拿着铲子时卡片 / 助力卡 / 能量豆都不选，反过来也一样
+    if (shovelAt(mx, my)) {
+      this.shovelMode = !this.shovelMode; this.sel = -1; this.boostSel = -1; this.beanMode = false;
+      this.say(this.shovelMode ? '拿着铲子：点一株植物铲掉，不退阳光' : '收回铲子');
+      return;
+    }
+    if (beanAt(mx, my)) { this.beanMode = !this.beanMode; this.sel = -1; this.boostSel = -1; this.shovelMode = false; this.say(this.beanMode ? '点一株植物放大招' : '取消放大招'); return; }
     const sun = sunAt(sim, mx, my);
     if (sun) { sim.collectSun(sun); return; }
     const bi = boostAt(sim, mx, my);
-    if (bi >= 0) { this.boostSel = this.boostSel === bi ? -1 : bi; this.sel = -1; return; }
+    if (bi >= 0) { this.boostSel = this.boostSel === bi ? -1 : bi; this.sel = -1; this.shovelMode = false; return; }
     const ci = cardAt(sim, mx, my);
-    if (ci >= 0) { this.sel = this.sel === ci ? -1 : ci; this.boostSel = -1; return; }
+    if (ci >= 0) { this.sel = this.sel === ci ? -1 : ci; this.boostSel = -1; this.shovelMode = false; return; }
     const cell = cellAt(mx, my);
+    if (cell && this.shovelMode) {
+      const err = sim.dig(cell.row, cell.col);
+      if (err) this.say(err); else this.shovelMode = false; // 铲到了就收回铲子；点到空格子不收回，接着铲
+      return;
+    }
     if (cell && this.beanMode) {
       const err = sim.useBean(cell.row, cell.col);
       if (err) this.say(err);
@@ -243,6 +259,7 @@ export class PvzPanel {
     }
     this.sel = -1;
     this.boostSel = -1;
+    this.shovelMode = false;
   }
 
   update(dt: number): void {
@@ -268,12 +285,6 @@ export class PvzPanel {
       this.stage = 'lose'; this.resultT = 2;
     }
     this.draw();
-  }
-
-  /** 通用植物领取按钮的位置（选关界面底部一排） */
-  private claimCell(k: number): { x: number; y: number; w: number; h: number } {
-    const w = 60, gap = 4;
-    return { x: 10 + k * (w + gap), y: 486, w, h: 50 };
   }
 
   /** 六个世界的通关进度（给卡池和 META_UNLOCKS 条件用） */
@@ -312,129 +323,28 @@ export class PvzPanel {
     c.font = 'bold 13px sans-serif'; c.textAlign = 'center';
     const w = Math.min(PVZ_W - 16, c.measureText(this.toastText).width + 24);
     const ty = this.stage === 'play' ? 512 : this.stage === 'levels' ? 432 : PVZ_H / 2 - 14;
-    c.fillStyle = 'rgba(0,0,0,.85)'; c.fillRect(PVZ_W / 2 - w / 2, ty, w, 28);
-    c.strokeStyle = '#ffd700'; c.strokeRect(PVZ_W / 2 - w / 2, ty, w, 28);
-    c.fillStyle = '#ffe97a'; c.fillText(this.toastText, PVZ_W / 2, ty + 19);
+    plate(c, PVZ_W / 2 - w / 2, ty, w, 28, '#204c47', '#142f38', 10, '#ffdb73');
+    text(c, this.toastText, PVZ_W / 2, ty + 14, 13, '#ffed9b', w - 16);
     c.restore();
   }
 
   private paint(): void {
     const c = this.ctx;
     if (this.stage === 'levels') {
-      c.fillStyle = '#101c2a'; c.fillRect(0, 0, PVZ_W, PVZ_H);
-      c.fillStyle = '#ffe97a'; c.font = 'bold 24px sans-serif'; c.textAlign = 'center';
-      c.fillText('植物大战僵尸 · 选关', PVZ_W / 2, 40);
-      // 阳光罐：通用植物领取用的钱
-      c.fillStyle = '#f0d43a'; c.font = 'bold 14px sans-serif'; c.textAlign = 'right';
-      c.fillText(`☀️罐 ${Math.floor(this.d.sun())}`, PVZ_W - 10, 30);
-      c.textAlign = 'center'; // 阳光罐那行是右对齐的：下面的栏目标签和关卡按钮要回到居中（原来没切回来，字都往左偏，第一个栏目还被屏幕左边切掉一点）
-      const left = this.gameTab === 'jade' ? worldsLeft(this.prog()) : []; // 翡翠之城还差哪些世界没全通（空 = 已开）
-      for (let g = 0; g < GAME_TABS.length; g++) { // 六个游戏分栏（挤一排）
-        const bx = TAB_X + g * TAB_STEP, on = this.gameTab === GAME_TABS[g].key;
-        c.fillStyle = on ? '#2a6a9a' : '#1a3a4a';
-        c.fillRect(bx, 58, TAB_W, 26);
-        c.strokeStyle = on ? '#ffd700' : '#345'; c.strokeRect(bx, 58, TAB_W, 26);
-        const locked = GAME_TABS[g].key === 'jade' && left.length > 0; // 没开的翡翠之城：标签变灰 + 一把小锁
-        c.fillStyle = locked ? '#777' : '#ffe97a'; c.font = '12px sans-serif';
-        c.fillText(GAME_TABS[g].cn, bx + TAB_W / 2, 75);
-        if (locked) { c.font = '8px sans-serif'; c.textAlign = 'right'; c.fillText('🔒', bx + TAB_W - 1, 67); c.textAlign = 'center'; }
-      }
-      const list = LEVELS.map((lv, i) => i).filter((i) => GAME_TABS.find((t) => t.key === this.gameTab)!.match(LEVELS[i]));
-      for (let j = 0; j < list.length; j++) {
-        const i = list[j];
-        const x = 35 + (j % PER_ROW) * 66, y = 104 + Math.floor(j / PER_ROW) * 56;
-        const ok = this.playable(i);
-        const lv = LEVELS[i];
-        c.fillStyle = ok ? (lv.boss ? '#8a2a2a' : lv.special ? '#8a6a2a' : this.gameTab === 'london' ? '#4a6a8a' : this.gameTab === 'xian' ? '#8a4a3a' : this.gameTab === 'jade' ? '#2a7a5a' : '#2a6a9a') : '#333';
-        c.fillRect(x, y, 52, 42);
-        c.fillStyle = ok ? '#fff' : '#777'; c.font = 'bold 14px sans-serif';
-        c.fillText(lv.boss ? 'BOSS' : lv.special ? '★' : `${this.levelNo(i)}`, x + 26, y + 24);
-        if (lv.unlock[0]) { c.font = '9px sans-serif'; c.fillText('🎁', x + 26, y + 37); }
-        // 每个世界的最后一关通关后打个勾（2026-12-13 用户定）：这个世界全通了，最后一关的通关奖励已经领过
-        if (isLastLevel(i) && this.levelNo(i) <= this.clearedCount(i)) {
-          c.fillStyle = '#3aff6a'; c.font = 'bold 14px sans-serif'; c.textAlign = 'right';
-          c.fillText('✓', x + 50, y + 15);
-          c.textAlign = 'center';
-        }
-      }
-      if (this.gameTab === 'jade') { // 翡翠之城：没开就在按钮下面写清楚还差哪几个世界；开了就写打通给什么
-        c.textAlign = 'center';
-        if (left.length) {
-          c.fillStyle = '#ffe97a'; c.font = '12px sans-serif';
-          c.fillText('🔒 要等其它世界全部通关才开', PVZ_W / 2, 172);
-          const parts = left.map((w) => `${w.cn} ${w.done}/${w.total}`);
-          c.fillStyle = '#8ab'; c.font = '10px sans-serif';
-          c.fillText(`还没全通：${parts.slice(0, 3).join(' · ')}`, PVZ_W / 2, 190);
-          if (parts.length > 3) c.fillText(parts.slice(3).join(' · '), PVZ_W / 2, 204);
-        } else {
-          c.fillStyle = '#8ab'; c.font = '11px sans-serif';
-          c.fillText(`首次通关：${JADE_BOSS_COINS} 岛币 + 无尽方块 + 茶叶×${JADE_BOSS_TEA}`, PVZ_W / 2, 172);
-        }
-      }
-      // 通用植物领取区：达成条件的显示「领取」，点了扣阳光入账
-      c.fillStyle = '#8ab'; c.font = '11px sans-serif'; c.textAlign = 'left';
-      c.fillText('🏆 通用植物（达成条件后领取，全世界通用）', 10, 478);
-      const claimed = this.d.unlocks();
-      const prog = this.prog();
-      META_UNLOCKS.forEach((u, k) => {
-        const b = this.claimCell(k);
-        const has = claimed.includes(u.kind), met = u.met(prog);
-        c.fillStyle = has ? '#2a4a3a' : met ? '#6a5a2a' : '#1a2a3a';
-        c.fillRect(b.x, b.y, b.w, b.h);
-        c.strokeStyle = has ? '#3a6a4a' : met ? '#ffd700' : '#345';
-        c.strokeRect(b.x, b.y, b.w, b.h);
-        c.fillStyle = has ? '#7a9a8a' : met ? '#ffe97a' : '#667';
-        c.font = 'bold 10px sans-serif'; c.textAlign = 'center';
-        c.fillText(u.cn, b.x + b.w / 2, b.y + 14);
-        c.font = '8px sans-serif';
-        c.fillText(has ? '已领取' : `${u.cost}☀`, b.x + b.w / 2, b.y + 26);
-        c.fillText(has ? '' : `${u.prog(prog)}/${u.target}`, b.x + b.w / 2, b.y + 37);
-        // 能领的亮绿「领取」；阳光罐不够的写成橙色「缺阳光」，一眼看出点了也领不了
-        if (met && !has) { const poor = this.d.sun() < u.cost; c.fillStyle = poor ? '#e8a83a' : '#3a9a3a'; c.font = 'bold 9px sans-serif'; c.fillText(poor ? '缺阳光' : '领取', b.x + b.w / 2, b.y + 46); }
-      });
-      // 底下三行说明：整体离领取按钮下沿(536)远一点——原来第一行(540)正好压在按钮里的「领取」两个字上。
-      // 画布只有 400 宽，每行都得留出余量（2026-12-13 加了 ✓ 的说明后把「点按钮开打」挪到第二行）
-      c.font = '12px sans-serif'; c.fillStyle = '#8ab';
-      c.fillText('灰=没解锁 · ★=特殊关 · ✓=已全通 · ESC/再按 M 退出', PVZ_W / 2, 552);
-      c.fillText('点按钮开打 · 点天上掉下来的阳光收钱，点卡片再点格子种植物', PVZ_W / 2, 578);
-      c.fillText('每波僵尸来前会抽到助力卡：点卡再点草坪任意一格使用', PVZ_W / 2, 604);
+      atlas(c, this.gameTab, this.prog(), this.d.sun(), this.d.unlocks(), i => this.playable(i));
       return;
     }
     if (this.stage === 'pick') {
-      c.fillStyle = '#101c2a'; c.fillRect(0, 0, PVZ_W, PVZ_H);
-      c.fillStyle = '#ffe97a'; c.font = 'bold 24px sans-serif'; c.textAlign = 'center';
-      c.fillText(`第 ${this.levelNo(this.lvlIdx)} 关 · 选植物`, PVZ_W / 2, 50);
-      c.font = '13px sans-serif'; c.fillStyle = '#cfeaff';
-      c.fillText(`${GAME_TABS.find((t) => t.key === this.worldOf(this.lvlIdx))!.cn} · 点亮卡片 = 带上场，最多 ${PICK_MAX} 张（已选 ${this.picked.length}/${PICK_MAX}）`, PVZ_W / 2, 76);
-      c.fillStyle = '#2a6a9a'; c.fillRect(30, 20, 70, 30);
-      c.fillStyle = '#fff'; c.font = '13px sans-serif'; c.fillText('←返回', 65, 40);
-      // 能滑动的卡片列表 + 出战名单：排版和滚动都在 PvzPick
+      squad(c, this.worldOf(this.lvlIdx), this.levelNo(this.lvlIdx), this.picked.length, PICK_MAX);
       this.pickList.draw(c, this.unlockList, this.picked, PICK_MAX);
-      const canGo = this.picked.length > 0;
-      c.fillStyle = canGo ? '#4a9a3a' : '#444';
-      c.fillRect(PVZ_W / 2 - 80, 560, 160, 38);
-      c.fillStyle = '#fff'; c.font = 'bold 17px sans-serif'; c.textAlign = 'center';
-      c.fillText('开始战斗', PVZ_W / 2, 584);
-      c.fillStyle = '#8ab'; c.font = '11px sans-serif';
-      c.fillText('所有世界拥有的植物这里都能带 · 滚轮 / 上下拖动看更多', PVZ_W / 2, 618);
       return;
     }
     if (!this.sim) return;
-    drawPvz(c, this.sim, this.sel, this.boostSel, this.levelNo(this.lvlIdx), this.beanMode);
+    drawPvz(c, this.sim, this.sel, this.boostSel, this.levelNo(this.lvlIdx), this.beanMode, this.shovelMode);
     if (this.stage === 'win' || this.stage === 'lose') {
-      c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(0, 0, PVZ_W, PVZ_H);
-      c.font = 'bold 34px sans-serif'; c.textAlign = 'center';
-      if (this.stage === 'win') {
-        c.fillStyle = '#ffe97a';
-        c.fillText(`第 ${this.levelNo(this.lvlIdx)} 关通过！`, PVZ_W / 2, 180);
-        c.font = '18px sans-serif';
-        c.fillText(winLine(this.lvlIdx, this.wonFirst), PVZ_W / 2, 220);
-      } else {
-        c.fillStyle = '#e85a4a';
-        c.fillText('僵尸进屋了！', PVZ_W / 2, 180);
-        c.font = '16px sans-serif'; c.fillStyle = '#fff';
-        c.fillText('点画面回选关，再来一次', PVZ_W / 2, 216);
-      }
+      const won = this.stage === 'win';
+      outcome(c, won, won ? '第 ' + this.levelNo(this.lvlIdx) + ' 关通过！' : '僵尸进屋了！',
+        won ? winLine(this.lvlIdx, this.wonFirst) : '调整阵容，再试一次吧');
     }
   }
 
@@ -459,39 +369,10 @@ export class PvzPanel {
     this.confirmPick(false); // 测试钩子开打：不把这次的阵容记成「上一局」
   }
   debugPlant(kind: string, row: number, col: number): string | null { return this.sim?.plant(kind as never, row, col) ?? 'no sim'; }
+  debugDig(row: number, col: number): string | null { return this.sim?.dig(row, col) ?? 'no sim'; } // 铲子：铲掉这一格的植物（不退阳光）
   debugSun(n: number): void { if (this.sim) this.sim.sun += n; }
   debugGems(n: number): void { if (this.sim) this.sim.gems += n; } // 翡翠之城：送/扣翡翠之石
   debugSkip(s: number): void { if (this.sim) { this.sim.update(s); } }
   debugCard(kind: string): void { this.sim?.pendingCards.push(kind as never); }
   debugUseCard(i: number): void { this.sim?.useCard(i); }
-}
-
-/** 本关通关解锁的植物名（没有返回 null） */
-function unlockName(lvlIdx: number): string | null {
-  const ks = LEVELS[lvlIdx]?.unlock;
-  return ks && ks.length ? ks.map((k) => PLANTS[k].cn).join('、') : null;
-}
-
-/** 通关结算那一行字：结算画面和主界面提示写的是同一句。解锁了新植物就报植物名，否则见 clearLine。
- *  first = 这次是不是第一次通关（重打已经通关过的关不算） */
-function winLine(lvlIdx: number, first: boolean): string {
-  const name = unlockName(lvlIdx);
-  return name ? `解锁新植物：${name}` : clearLine(lvlIdx, first);
-}
-
-/** 这一关是不是它所在世界的最后一关（下一关不属于同一个世界，或者没有下一关） */
-function isLastLevel(lvlIdx: number): boolean {
-  const tab = GAME_TABS.find((t) => t.match(LEVELS[lvlIdx]))!;
-  const next = LEVELS[lvlIdx + 1];
-  return !next || !tab.match(next);
-}
-
-/** 没解锁新植物的关，结算写什么。有 BOSS 的关：第一次通关发 BOSS 奖励（岛币按世界，和 Game 里实际发的是同一个数），
- *  重打不再发（2026-12-13 用户定：领取奖励以后，再通这一关也不能再得到奖励）；没有 BOSS 的世界（伦敦、西安）
- *  打到最后一关报「X 全部通关」；其余的关只说这一关没有新植物。
- *  原来除了 BOSS 关一律写「冒险模式全部通关！」——外星/狂野第 1 关、伦敦最后一关、西安 8 关通关都这么写（2026-12-13 用户报障） */
-function clearLine(lvlIdx: number, first: boolean): string {
-  const lv = LEVELS[lvlIdx];
-  if (lv.boss) return first ? `获得 ${bossCoins(lv)} 岛币 + 无尽方块${lv.jade ? ` + 茶叶×${JADE_BOSS_TEA}` : ''}！` : '通关奖励只能领一次，这一关已经领过了';
-  return isLastLevel(lvlIdx) ? `${GAME_TABS.find((t) => t.match(lv))!.cn}全部通关！` : '这一关没有新植物';
 }

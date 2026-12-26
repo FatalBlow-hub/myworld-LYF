@@ -1,7 +1,11 @@
+import { FieldGuide } from '../ui/hud/FieldGuide';
+import { CombatHud } from '../ui/hud/CombatHud';
+import { updateFallen } from '../render/art/VoxelParts';
+import { bindDropArt } from '../render/art/DropArt';
 /** 游戏主循环 — 把所有模块装配起来，每帧按固定顺序驱动它们 */
 
 import * as THREE from 'three';
-import { ARENA, CHUNK, CREEPER, CS, DAY, ISLAND_TYPES, IslandType, MOUSE, PLAYER, PVP, VOID_Y, VisitPerm, WIND, WOLF, WORLD_SEED } from '../config';
+import { ARENA, CHUNK, CREEPER, CS, DAY, ISLAND_TYPES, IslandType, MOUSE, PLAYER, PVP, SURVIVAL, VOID_Y, VisitPerm, WIND, WOLF, WORLD_SEED } from '../config';
 import { World } from '../world/World';
 import { VOID_ARENA_SPAWN } from '../world/maps/ArenaMaps';
 import { Arena } from './scenes/Arena';
@@ -26,6 +30,7 @@ import { Hunger } from '../player/stats/Hunger';
 import { Inventory } from '../player/Inventory';
 import { pick, pickWater } from '../interact/BlockPicker';
 import { runMenuFlow } from './actions/Menus';
+import type { CardWallet } from '../../shared/rewardCards.mjs';
 import { SceneRouter } from './systems/SceneRouter';
 import { SaveController } from './systems/SaveController';
 import { CsLocalSystem } from './systems/CsLocal';
@@ -35,13 +40,15 @@ import { ArmorSystem } from './systems/Armor';
 import { SeasonWeatherSystem } from './systems/SeasonWeather';
 import { EconomySystem } from './systems/Economy';
 import { TravelerSystem } from './systems/TravelerSys';
+import { WanderTraderSystem } from './systems/WanderTrader';
+import { BlindBoxes } from './systems/BlindBox';
 import { Fishing } from './systems/Fishing';
 import { TouchControls } from '../ui/touch/TouchControls';
 import { isMobile } from '../ui/touch/Platform';
 import { Hud } from '../ui/hud/Hud';
 import { logout } from '../ui/account/Auth';
 import { getSettings, onSettingsChange } from '../ui/account/Settings';
-import { getKeymap, keyLabel } from '../ui/account/Keymap';
+import { bindingLabel, getKeymap, keyLabel } from '../ui/account/Keymap';
 import { Tutorial, TutorialStep } from '../ui/panels/Tutorial';
 import { Panel } from '../ui/panels/Panel';
 import { Mobs } from '../entities/mobs/Mobs';
@@ -59,8 +66,6 @@ import { BoardPanel } from '../ui/panels/BoardPanel';
 import { SettingsPanel } from '../ui/panels/SettingsPanel';
 import { ShopQuota } from '../world/economy/shopLimits';
 import { BlackMarketState } from '../world/economy/blackMarket';
-import { WHITE_RADISH } from '../world/economy/radish';
-import { isMonday } from './loops/Calendar';
 import { Appearance } from './Appearance';
 import { SaveData, randomIslandType, readSave, writeSave } from './Save';
 import type { ViewMode } from './Save';
@@ -112,6 +117,8 @@ export class Game {
   private controller = new Controller();
   private world = new World();
   private atlas: Atlas = createAtlas();
+  private guide = new FieldGuide(this.atlas, () => this.saveNow(), () => this.started && !this.paused && !this.panels.busy);
+  private meters = new CombatHud(this.atlas);
   private chunkMeshes: ChunkMeshCache;
   private highlight: THREE.LineSegments;
   private body: PlayerBody | null = null;
@@ -139,8 +146,6 @@ export class Game {
   private viewYaw: number | null = null;
   /** 真·双人同屏：位置/方块互播、对面小人的渲染与收尾（会话断了自动退回快照模式） */
   private visitSync: VisitSync;
-  /** 登录账号名：白萝卜价的个人种子（每个人每天的萝卜价都不一样） */
-  private playerName = '';
   private pvpHitCooldown = 0; // 误伤攻击间隔（秒）
   private playerActions: PlayerActions | null = null; private pickup: Pickup | null = null;
   private survival: Survival | null = null; private combat: MobCombat | null = null;
@@ -175,6 +180,9 @@ export class Game {
   /** 盔甲：怪物打来的伤害先落到装备栏里的盔甲上（2026-12-19 用户定）。背包每次进岛都会换新的，所以晚绑定 */
   private armorSys = new ArmorSystem(() => this.inventory, (text, seconds) => this.hud?.showMessage(text, seconds));
   private travelerSys!: TravelerSystem;
+  /** 流浪商人（2026-12-26 用户定）：每逢周一来自己岛上待一天，七样货里挑三样卖；盲盒是他卖的，拿着按 L 打开 */
+  private wanderTrader!: WanderTraderSystem;
+  private blindBoxes!: BlindBoxes;
   /** CS 本地大赛系统（CsMatch + CS 商店 + 开枪点亮视野） */
   private csLocal!: CsLocalSystem;
   /** 联机送礼系统 */
@@ -200,6 +208,9 @@ export class Game {
   private get blackMarket(): BlackMarketState | undefined { return this.economy.blackMarket; }
   private set blackMarket(v: BlackMarketState | undefined) { this.economy.blackMarket = v; }
   // 场景与存档的读写委托给路由/存档控制器，本类与全项目的读法保持不变
+  private get fieldSurvival(): boolean {
+    return !!this.health?.showStats && (this.scene === 'void' || (this.scene === 'island' && !this.challenge.active));
+  }
   private get scene(): SceneMode { return this.router.scene; }
   private get visitIslandType(): IslandType | null { return this.router.visitIslandType; }
   private get visitOwner(): string | null { return this.router.visitOwner; }
@@ -208,8 +219,8 @@ export class Game {
   private set everCreative(v: boolean) { this.saves.everCreative = v; }
   private get islandSave(): SaveData | null { return this.saves.islandSave; }
   private set islandSave(v: SaveData | null) { this.saves.islandSave = v; }
-  private get saveSlot(): number { return this.saves.slot; }
-  private set saveSlot(v: number) { this.saves.slot = v; }
+  /** 菜单选定的账号槽位，只有 begin 能切换。存档里的 slot 是快捷栏下标。 */
+  private saveSlot = 1;
   private day = new DayCycle(
     () => this.hud?.showMessage('天黑了！小心血尸和星空尸出没，对着床按 M 可以睡觉', 3),
     () => { this.survival!.wakeUp(this.body!, this.spawn); this.pickup!.dropStarShard(this.spawn.x, this.spawn.y, this.spawn.z); },
@@ -241,6 +252,7 @@ export class Game {
         creative: this.inventory?.infinite ?? false,
         view: this.viewMode,
         traveler: this.travelerSys?.debugInfo() ?? null,
+        trader: this.wanderTrader?.debugInfo() ?? null,
         tnt: this.tntGame?.debugState() ?? null,
       };
     },
@@ -289,6 +301,7 @@ export class Game {
     pvz: () => this.pvz?.debugState() ?? null,
     pvzStart: (i: number, picked?: string[]): void => this.pvz?.debugStart(i, picked),
     pvzPlant: (k: string, r: number, c: number): string | null => this.pvz?.debugPlant(k, r, c) ?? null,
+    pvzDig: (r: number, c: number): string | null => this.pvz?.debugDig(r, c) ?? null, // 植物大战僵尸·铲子：铲掉这一格的植物（不退阳光）
     pvzSun: (n: number): void => this.pvz?.debugSun(n),
     pvzGems: (n: number): void => this.pvz?.debugGems(n), // 翡翠之城：加/扣翡翠之石
     pvzSkip: (s: number): void => this.pvz?.debugSkip(s),
@@ -297,6 +310,8 @@ export class Game {
       this.mobs.animals.filter((a) => !a.dead).map((a) => ({ kind: a.kind, x: +a.x.toFixed(1), z: +a.z.toFixed(1) })),
     /** 旅者在不在场 + 位置 */
     traveler: () => this.travelerSys.debugInfo(),
+    /** 流浪商人在不在场、位置、这次带的货 */
+    trader: () => this.wanderTrader.debugInfo(),
     /** 岛币记账（验收奖励/商店用，能加能扣） */
     addCoins: (n: number): void => this.addCoins(n),
     /** 立即写存档 */
@@ -311,6 +326,7 @@ export class Game {
     const applyKeys = (): void => {
       const map = getKeymap();
       this.controller.rebind(map);
+      this.hud?.syncKeys();
       // 暂停菜单里两个按钮的键位提示跟着当前键表走
       const quit = document.querySelector('#quitbtn .kbd-only');
       if (quit) quit.textContent = ` · 按 ${keyLabel(map.quit[0])}`;
@@ -320,6 +336,7 @@ export class Game {
     applyKeys();
     onSettingsChange(applyKeys);
     this.renderer = new Renderer(container);
+    bindDropArt(this.renderer.scene,this.atlas);
     this.chunkMeshes = new ChunkMeshCache(this.renderer.scene, this.atlas, this.renderer.clock);
     this.weather = new SeasonWeatherSystem(this.renderer.scene, {
       world: () => this.world, sceneMode: () => this.scene, season: () => seasonOf(this.day.date),
@@ -336,18 +353,18 @@ export class Game {
       this.world, this.renderer.scene, (id, n, x, y, z) => this.dropAt(id, n, x, y, z),
       (dmg, kind) => {
         const r = hurtPlayer(this.health!, dmg, true);
-        if (r.hurt) this.hud!.showMessage(`${ZOMBIE_NAMES[kind]}抓到你啦！`, 0.8);
-        if (r.died) this.respawn();
+        if (r.hurt) this.hud!.showMessage(`${ZOMBIE_NAMES[kind]} · −${r.lost} 血`, 0.8);
+        if (r.died) this.respawn(ZOMBIE_NAMES[kind]);
       },
       () => this.book.hasMore(),
       // 河豚扎人：掉血 + 提示
       (dmg) => {
         const r = hurtPlayer(this.health!, dmg, true);
-        if (r.hurt) this.hud!.showMessage('河豚扎到你啦！', 0.8);
-        if (r.died) this.respawn();
+        if (r.hurt) this.hud!.showMessage(`河豚 · −${r.lost} 血`, 0.8);
+        if (r.died) this.respawn('河豚');
       },
       // 苦力怕爆炸：方块已经在 Mobs 里炸没，这里结算玩家伤害。x/y/z 是苦力怕自己的脚底位置，
-      // 玩家在所有怪物共用的攻击范围里（横向 2.8×2.8、从它脚底往上 3 格）才扣 10 点；以前是 5×5×5
+      // 苦力怕炸人和点燃用相同的范围（横向 2.8×2.8、从脚底往上 3 格）
       (x, y, z) => {
         const b = this.body;
         if (!b) return;
@@ -355,8 +372,8 @@ export class Game {
         this.hud?.showMessage('苦力怕爆炸了！', 1.5);
         if (!hit) return;
         const r = hurtPlayer(this.health!, CREEPER.DAMAGE, true);
-        if (r.hurt) this.hud!.showMessage(`被炸到了！-${CREEPER.DAMAGE} 点血`, 1.5);
-        if (r.died) this.respawn();
+        if (r.hurt) this.hud!.showMessage(`苦力怕爆炸 · −${r.lost} 血`, 1.5);
+        if (r.died) this.respawn('苦力怕爆炸');
       },
       // 风怪（沙风怪 / 风雪怪）到点扔球：球从怪的手飞向玩家，砸中了在 hitByBall 里结算（也是怪物打玩家，先扣盔甲）
       (z, px, py, pz) => this.balls.throwFromMob(z, px, py, pz),
@@ -394,7 +411,7 @@ export class Game {
         }
       },
     });
-    // —— 玩法子系统：陷阱/护盾/香囊、召唤物、旅者（ctx 全走 getter，晚绑定到 begin() 里才赋值的字段） ——
+    // —— 玩法子系统：陷阱/护盾、召唤物、旅者（ctx 全走 getter，晚绑定到 begin() 里才赋值的字段） ——
     this.trapSys = new TrapSystem(this.atlas, {
       world: () => this.world, mobs: () => this.mobs, inventory: () => this.inventory,
       hud: () => this.hud, slot: () => this.slot,
@@ -405,6 +422,22 @@ export class Game {
       spawn: () => this.spawn, body: () => this.body, sceneMode: () => this.scene,
       season: () => seasonOf(this.day.date), date: () => this.day.date, controller: this.controller,
     });
+    this.wanderTrader = new WanderTraderSystem({
+      scene: this.renderer.scene, world: () => this.world, book: this.book, hud: () => this.hud,
+      spawn: () => this.spawn, body: () => this.body, sceneMode: () => this.scene,
+      date: () => this.day.date, controller: this.controller,
+      openStall: (title, goods) => this.economy.openStall(title, goods),
+    });
+    this.blindBoxes = new BlindBoxes({
+      inventory: () => this.inventory, slot: () => this.slot, hud: () => this.hud,
+      gain: (loot) => {
+        const b = this.body!;
+        let overflow = 0;
+        this.pickup!.gainAll(loot, (id, n) => { overflow += n; this.dropAt(id, n, b.x, b.y, b.z); });
+        return overflow;
+      },
+      addCoins: (n) => this.addCoins(n), saveNow: () => this.saveNow(),
+    });
     // —— 二期：场景路由 + 存档控制器（ctx 全走 getter，晚绑定） ——
     this.saves = new SaveController({
       started: () => this.started, scene: () => this.scene, body: () => this.body,
@@ -412,7 +445,7 @@ export class Game {
       appearance: () => this.appearance, book: () => this.book, mobs: () => this.mobs,
       vehicles: () => this.vehicles, challenge: () => this.challenge, world: () => this.world,
       fires: () => this.fires, scene3d: () => this.renderer.scene, drops: () => this.drops, day: () => this.day,
-      paused: () => this.paused, slot: () => this.slot, islandType: () => this.islandType, view: () => this.viewMode,
+      field: () => this.guide.record(), paused: () => this.paused, saveSlot: () => this.saveSlot, hotbarSlot: () => this.slot, islandType: () => this.islandType, view: () => this.viewMode,
       spawn: () => this.spawn, setSpawn: (p) => { this.spawn = p; }, setIslandType: (t) => { this.islandType = t; },
       coins: () => this.coins, setCoins: (v) => { this.coins = v; },
       quota: () => this.shopQuota, setQuota: (v) => { this.shopQuota = v; },
@@ -432,7 +465,7 @@ export class Game {
       saveNow: () => this.saveNow(), clearScene: () => this.clearScene(),
       restoreSaveState: (save) => { this.saves.restoreSaveState(save); },
       restoreBody: (save) => this.saves.restoreBodyFromSave(save),
-      islandSave: () => this.islandSave, saveSlot: () => this.saveSlot,
+      islandSave: () => this.islandSave, saveSlot: () => this.saveSlot, hotbarSlot: () => this.slot,
       everCreative: () => this.everCreative, setEverCreative: (v) => { this.everCreative = v; },
       spawn: () => this.spawn, setSpawn: (p) => { this.spawn = p; },
     });
@@ -446,9 +479,9 @@ export class Game {
   }
 
   async start(): Promise<void> {
-    await runMenuFlow((mode, save, slot, toHall, tutorial) => this.begin(mode, save, slot, toHall, tutorial));
+    await runMenuFlow((...args) => this.begin(...args));
     const who = await probeAuth();
-    this.playerName = (who !== 'off' && who.name) ? who.name : '';
+    document.getElementById('logoutbtn')!.hidden = who === 'off' || !who.name;
     // 老档没记过形象就按账号名固定挑一个（同一个名字每次进来都是同一个样子），随即写进档
     if (who !== 'off' && who.name && !this.appearance.characterFromSave) {
       this.appearance.set(pickCharacter(who.name));
@@ -504,7 +537,7 @@ export class Game {
       onVisitGive: (from, gift) => this.gifts.onPeerGive(from, gift),
       onVisitChat: (from, text) => {
         this.chatPanel?.push(from, text);
-        this.hud?.showMessage(`${from} 发来消息了，按 0 回复`, 2.5);
+        this.hud?.showMessage(`${from} 发来消息了，${isMobile() ? '点暂停菜单里的聊天回复' : '按 ' + bindingLabel('chat') + ' 回复'}`, 2.5);
       },
       onVisitTnt: (_from, d) => this.tntGame?.onPeerMsg(d),
       onVisitDenied: (reason) => { this.router.clearVisitAck(); this.hud?.showMessage(denyMsgs[reason] ?? '对方拒绝/未响应', 3); },
@@ -519,8 +552,9 @@ export class Game {
     requestAnimationFrame(loop);
   }
 
-  private begin(mode: GameMode, save: SaveData | undefined, slot: number, toHall = false, tutorial = false): void {
+  private begin(mode: GameMode, save: SaveData | undefined, slot: number, toHall = false, tutorial = false, wallet?: CardWallet): void {
     this.fires.clear(); this.saveSlot = slot;
+    this.guide.read(save?.field); this.meters.reset();
     this.everCreative = Boolean(mode === 'creative' || save?.everCreative || save?.mode === 'creative');
     this.appearance.load(save);
     // 视角跟着存档走（2026-12-19 用户定）：存档里是第一视角就还是第一视角；新档 / 没这个字段的老档默认第三视角
@@ -534,14 +568,16 @@ export class Game {
     this.economy = new EconomySystem(this.atlas, {
       inventory: () => this.inventory, hud: () => this.hud, slot: () => this.slot,
       container: () => this.container, appearance: () => this.appearance,
-      date: () => this.day.date, playerName: () => this.playerName, saveNow: () => this.saveNow(),
+      date: () => this.day.date, saveNow: () => this.saveNow(),
     });
     this.book.bindInventory(this.inventory);
+    this.book.finder.bind(this.guide.favorites, () => this.saveNow());
     this.book.onText = (m) => this.hud?.showMessage(m, 3, true); // 手册"只显示一行字"模式；玩家自己选的，force 过提示语开关
-    this.hud = new Hud(this.health.showStats, this.atlas, this.inventory.infinite);
+    this.hud = new Hud(this.health.showStats, this.atlas, this.inventory.infinite, this.controller, () => this.panels.busy);
     this.hud.setDate(dateLabel(this.day.date)); // 新档开局先显示 7 月 8 日；读档会在下面再刷一次
     // 手机上直接点快捷栏那一格就选中它（比 ◀▶ 一格格挪快，所以触屏不再放换格子键）
     const hudRef = this.hud;
+    this.health.onHpChange = (before, after) => hudRef.hearts.set(after, before);
     hudRef.onSlotPick = (i) => { this.slot = i; hudRef.selectSlot(i); };
     if (this.net) this.hud.setNetState(this.net.getStatus(), this.net.getOnlineList());
     this.panel = new Panel(this.inventory, this.atlas, {
@@ -549,6 +585,13 @@ export class Game {
       swap: () => this.swapCharacter(),
     });
     this.panel.onNotice = (text) => this.hud?.showMessage(text, 2.5); // 合成格点不出东西时说原因（泡茶的瓶子和茶叶要一样多）
+    this.panel.actions = {
+      coins: () => this.coins,
+      active: () => this.slot,
+      eat: (slots, i) => this.survival!.eatFrom(this.body!, slots, i),
+      book: () => { this.book.open(); this.tutorial.mark('book'); },
+    };
+    this.panel.knowsRecipe = (out) => this.book.hasRecipe(out); // 做法没学会的配方锁着做不了（沙球 / 雪球，2026-12-20 用户定）
     this.arenaPanel = new ArenaPanel(this.atlas, () => this.coins, () => seasonOf(this.day.date),
       (kind) => this.router.enterArena(kind), (mode) => this.router.enterCs(mode), () => this.openCsRoom());
     this.csRoomPanel = new CsRoomPanel((action, code) => this.csRoomAction(action, code));
@@ -586,7 +629,7 @@ export class Game {
       hud: () => this.hud, inventory: () => this.inventory, slot: () => this.slot,
       coins: () => this.coins, addCoins: (n) => this.addCoins(n), net: () => this.net,
       visitSync: () => this.visitSync, health: () => this.health,
-      onDeath: () => this.respawn(), saveNow: () => this.saveNow(),
+      onDeath: (from) => this.respawn(from + ' 的误伤'), saveNow: () => this.saveNow(),
     });
     this.fireworks = new Fireworks(this.renderer.scene);
     this.knife = new Knife(this.renderer.scene, this.mobs, (msg) => this.hud?.showMessage(msg, 1.2));
@@ -615,6 +658,7 @@ export class Game {
       },
     });
     this.givePanel = new GivePanel({
+      atlas: this.atlas,
       coins: () => this.coins,
       inventory: () => this.inventory!,
       peerName: () => this.visitSync.peer || null,
@@ -690,6 +734,7 @@ export class Game {
     this.panels.register({ name: 'visitRequest', isOpen: () => this.visitMenu!.requestVisible, close: () => this.visitMenu!.closeRequest() });
     this.panels.register({ name: 'visitPerm', isOpen: () => this.visitMenu!.permVisible, close: () => this.visitMenu!.closePerm() });
     this.panels.register({ name: 'hallMenu', isOpen: () => this.hallMenu!.visible, close: () => this.hallMenu!.close() });
+    this.panels.register({name: 'guide', isOpen: () => this.guide.visible, close: () => this.guide.close(), closeKeys: ['guide']});
     this.panels.register({ name: 'inventory', isOpen: () => this.panel!.visible, close: () => this.panel!.close(), keys: (c) => this.panel!.handleKeys(c, (s) => this.playerActions!.meatMagic(s)) });
     this.panels.register({ name: 'container', isOpen: () => this.container!.visible, close: () => this.container!.close(), closeKeys: ['door'], update: (dt) => { this.world.updateFurnaces(dt); this.container!.refresh(); } });
     this.panels.register({ name: 'dye', isOpen: () => this.dyePanel!.visible, close: () => this.dyePanel!.close() });
@@ -707,10 +752,11 @@ export class Game {
     this.panels.register({ name: 'sleep', isOpen: () => this.day.sleeping, close: () => {}, update: (dt) => this.day.update(dt, this.renderer) });
     this.survival = new Survival({
       controller: this.controller, inventory: this.inventory, health: this.health, hunger: this.hunger, hud: this.hud,
-      world: this.world, slot: () => this.slot, setSpawn: (p) => { this.spawn = p; }, respawn: () => this.respawn(),
+      burning: (x, y, z) => this.fires.fireAt(x, y, z) !== null,
+      world: this.world, slot: () => this.slot, setSpawn: (p) => { this.spawn = p; }, respawn: (cause) => this.respawn(cause),
       onEvent: (n) => this.tutorial.mark(n as TutorialStep),
     });
-    this.pickup = new Pickup({ world: this.world, scene: this.renderer.scene, inventory: this.inventory, hud: this.hud, book: this.book, drops: () => this.drops });
+    this.pickup = new Pickup({received:(id,n)=>this.guide.pickup(id,n), world: this.world, scene: this.renderer.scene, inventory: this.inventory, hud: this.hud, book: this.book, drops: () => this.drops });
     this.playerActions = new PlayerActions({
       world: this.world, controller: this.controller, scene: this.renderer.scene,
       hud: this.hud, panel: this.panel, container: this.container, dyePanel: this.dyePanel,
@@ -727,6 +773,7 @@ export class Game {
       sceneMode: () => this.scene,
       openShop: (kind) => this.economy.openShop(kind),
       openBuyBox: () => this.economy.openBuyBox(),
+      openBlindBox: () => this.blindBoxes.open(),
       openArena: () => this.openArena(),
       openTrapPicker: (hit) => this.trapSys.openTrapPicker(hit),
       launchFirework: (x, y, z) => this.fireworks?.burst(x, y, z),
@@ -743,10 +790,13 @@ export class Game {
     }
     if (save) {
       const r = this.saves.restoreSaveState(save);
+      this.slot = Number.isInteger(r.slot) && r.slot >= 0 && r.slot < this.inventory.hotbar.length ? r.slot : 0;
       this.paused = r.paused; this.day.time = r.dayTime;
       this.day.setDate(r.date); // 存档里是哪天就从哪天接着过
       this.hud.setDate(dateLabel(this.day.date));
     } else {
+      this.coins = wallet?.coins ?? 0;
+      this.saves.cardSaleId = wallet?.cardSaleId ?? 0;
       this.islandType = randomIslandType();
       this.book.importLearned([]); this.book.importGoldenState([], [], 0);
       const gs = randomGrassSpawn();
@@ -755,9 +805,10 @@ export class Game {
     // 开局定好地形参数：本岛种子 + 本岛果树/竹林/雪地规则（四季岛按规则表来）
     setTerrainConfig(WORLD_SEED, false, ISLAND_TYPES[this.islandType].leafId);
     this.router.applyIslandTerrain(this.islandType);
+    this.hud.selectSlot(this.slot);
     this.hud.refreshHotbar(this.inventory, this.slot);
     this.hud.setCoins(this.coins);
-    this.hud.setPaused(this.paused);
+    this.hud.setPaused(this.paused, this.scene);
     this.hud.showIslandGreeting(this.islandType);
     document.getElementById('quitbtn')!.onclick = () => this.quitToMenu();
     document.getElementById('logoutbtn')!.onclick = () => this.logoutToLogin();
@@ -788,18 +839,10 @@ export class Game {
     if (tutorial || (!save && !getSettings().tutorialDone)) this.tutorial.start(this.body!);
   }
 
-  /** 翻到新的一天：刷新 HUD 日期；黑色售卖机换货（昨天的清空）；周一没卖的白萝卜全烂；召唤物刷新替换；季节变了才换叶；入冬把地图上的蘑菇全清掉（设定：冬季蘑菇全部消失） */
+  /** 翻到新的一天：刷新 HUD 日期；黑色售卖机换货（昨天的清空）；召唤物刷新替换；季节变了才换叶；入冬把地图上的蘑菇全清掉（设定：冬季蘑菇全部消失） */
   private onNewDay(): void {
     this.hud?.setDate(dateLabel(this.day.date));
     this.economy.refreshMarketForNewDay();
-    // 翻到周一：上周没卖的白萝卜全烂掉（早上烂完，今天才能买新萝卜）
-    if (isMonday(this.day.date) && this.inventory) {
-      const rotten = this.inventory.removeAll(WHITE_RADISH);
-      if (rotten > 0) {
-        this.hud?.showMessage(`新的一周到了，${rotten} 个白萝卜全烂了！`, 3.5);
-        this.hud?.refreshHotbar(this.inventory, this.slot);
-      }
-    }
     this.weather.onNewDay(this.day.date, this.world, (w) => this.chunkMeshes.rebuildDirty(w));
   }
 
@@ -826,7 +869,7 @@ export class Game {
   private toggleView(): void {
     this.viewMode = this.viewMode === 'third' ? 'first' : 'third';
     if (this.selfModel) this.selfModel.group.visible = this.viewMode === 'third';
-    this.hud?.showMessage(this.viewMode === 'third' ? '第三视角（固定机位 · 1219-B）' : '第一视角', 1.5);
+    this.hud?.showMessage(this.viewMode === 'third' ? '第三视角 · 固定机位' : '第一视角', 1.5);
     this.saveNow();
   }
 
@@ -846,13 +889,15 @@ export class Game {
   private clearScene(): void {
     this.visitSync.leave(); // 换场景=离开同屏：跟对端打完招呼再收摊
     this.givePanel?.close(); // 没人可送了，礼物面板顺手关掉
-    this.playerActions?.cancelMining(); this.hud?.setProgress(0); this.highlight.visible = false;
+    this.playerActions?.cancelMining(); this.highlight.visible = false;
     this.visitAvatar.clear(this.renderer.scene);
     for (const a of this.mobs.animals) this.renderer.scene.remove(a.group);
+    updateFallen(this.renderer.scene, 0, true);
+    this.renderer.skates.reset();
     this.mobs.animals.length = 0;
     for (const z of this.mobs.zombies) this.renderer.scene.remove(z.group);
     this.mobs.zombies.length = 0;
-    for (const d of this.drops) { this.renderer.scene.remove(d.mesh); d.mesh.geometry.dispose(); (d.mesh.material as THREE.Material).dispose(); }
+    for (const d of this.drops) d.dispose();
     this.drops.length = 0; this.potions.update(100, this.world); this.balls.clear();
     for (const t of this.vehicles.tanks) this.renderer.scene.remove(t.group);
     this.vehicles.tanks.length = 0; this.vehicles.riding = null;
@@ -866,6 +911,7 @@ export class Game {
     this.trapSys.clear(); // 陷阱跟着旧世界一起作废
     this.fireworks?.clear();
     this.travelerSys.hide();
+    this.wanderTrader.hide();
     this.csLocal.abort(); // 换场景就把比赛收掉（没在比赛里时是个空操作）
     if (this.csIsOnline) { this.csIsOnline = false; this.csOnline?.abort(); }
     this.world.clear(); this.chunkMeshes.clear();
@@ -938,12 +984,12 @@ export class Game {
         this.body!.speedBoostMult = WIND.SNOW_SLOW.mult;
       }
       this.hud?.showMessage(snow
-        ? `被雪球砸中！-${dmg} 点血，${WIND.SNOW_SLOW.seconds} 秒内走路减半`
-        : `被沙球砸中！-${dmg} 点血`, 1.5);
+        ? `雪球 · −${r.lost} 血 · 减速 ${WIND.SNOW_SLOW.seconds} 秒`
+        : `沙球 · −${r.lost} 血`, 1.5);
     }
-    if (r.died) this.respawn();
+    if (r.died) this.respawn(snow ? '风雪怪的雪球' : '沙风怪的沙球');
   }
-  private respawn(): void {
+  private respawn(cause?: string): void {
     // 极限挑战里死掉：算这场失败，结算后送回大厅（不走本岛的死亡重生）
     if (this.scene === 'arena') { this.arena?.onPlayerDeath(); return; }
     // CS 大赛里中弹倒下：本小局出局，等下一小局复活（不重生、不回大厅）
@@ -956,17 +1002,21 @@ export class Game {
       this.csLocal.match.onPlayerDeath();
       return;
     }
+    // 先结算佩戴的香囊，成功后留在当前场景，跳过回岛、挑战失败和普通重生。
+    if (this.survival!.tryPouch(this.body!, this.spawn)) { this.saveNow(); return; }
     // 灵魂虚空里死掉/掉下去：先被拉回自己岛（读档+保背包），再在床边/复活点重生
+    const field = this.fieldSurvival;
+    const fatal = field && cause && this.health?.fatalHit;
+    if (fatal) cause += `（剩 ${fatal.before} 血，受到 ${fatal.amount} 点伤害）`;
     if (this.scene === 'void') this.router.leaveVoid();
     const body = this.body!; this.challenge.onPlayerDeath(this.hud!);
     const wasRiding = this.vehicles.riding !== null;
     const keptRiding = wasRiding && !this.vehicles.stowOnDeath(this.inventory!);
-    const p = this.survival!.freeSpot(this.spawn.x, this.spawn.y, this.spawn.z);
-    body.x = p.x; body.y = p.y; body.z = p.z; body.vx = body.vy = body.vz = 0;
-    body.fellFrom = body.y; body.skateFallT = 0; this.skates.reset();
-    body.swayT = body.swayPhase = body.breathT = body.swampId = 0;
-    this.health!.respawn();
-    this.hud!.showMessage(keptRiding ? '你死了！背包满了，坦克还驮着你' : wasRiding ? '你死了！坦克收回背包了' : '你死了！已重生');
+    this.survival!.revive(body, this.spawn, field);
+    this.skates.reset();
+    const tank = keptRiding ? ' · 背包满，仍在坦克上' : wasRiding ? ' · 坦克已收回' : '';
+    const guard = field ? ' · 保护 ' + SURVIVAL.RESPAWN_GUARD + ' 秒' : '';
+    this.hud!.showMessage((cause ? '死因 · ' + cause : '你倒下了') + ' · 已重生' + guard + tank, 3);
   }
   private renderFrame(body: PlayerBody, dt = 0): void {
     const roll = cameraFallRoll(body.skateFallT);
@@ -976,10 +1026,11 @@ export class Game {
       this.selfModel.group.visible = true;
       this.selfModel.group.position.set(body.x, body.y, body.z);
       this.selfModel.group.rotation.y = body.yaw; // 模型正面朝 -z，跟玩家实际朝向一致，转身照常转
-      this.selfModel.update(dt);
+      const active=!this.paused&&!this.panels.busy;
+      this.selfModel.update(dt,this.inventory!.armor,active?Math.hypot(body.vx,body.vz):0,
+        active && (this.controller.isDown('mine') || !!this.combat?.struck), body.skating);
       if (this.viewYaw === null) {
         this.viewYaw = body.yaw; // 首帧锁定相机朝向：展示玩家正面，之后不再随转身变
-        this.hud?.showMessage('第三视角：固定镜头 · 转身可见（新版 1219-B）', 4);
       }
       const fx = -Math.sin(this.viewYaw), fz = -Math.cos(this.viewYaw);
       const tx = body.x, ty = body.y + 1.0, tz = body.z;
@@ -998,6 +1049,8 @@ export class Game {
       if (this.selfModel) this.selfModel.group.visible = false;
       this.renderer.updateCamera(body.x, body.y + PLAYER.EYE, body.z, body.yaw + cameraYawSway(body.swayT, body.swayPhase), body.pitch, roll);
     }
+    this.renderer.skates.update(dt, body, this.viewMode === 'third' && this.renderer.quality.tier !== 'low' && !this.paused && !this.panels.busy);
+    updateFallen(this.renderer.scene, dt);
     this.renderer.render(); this.controller.endFrame();
   }
   private tick(dt: number): void {
@@ -1009,9 +1062,10 @@ export class Game {
     // 面板/暂停时必须解锁鼠标，不然指针被锁着，界面上的按钮根本点不到
     if (this.panels.busy || this.paused) { this.mouseLook?.exit(); this.touch?.cancelLook(); }
     if (this.panels.handleFrame(dt, this.controller)) { this.renderFrame(body, dt); return; }
-    if (this.controller.take('pause')) { this.paused = !this.paused; hud.setPaused(this.paused); }
+    if (this.controller.take('pause')) { this.paused = !this.paused; hud.setPaused(this.paused, this.scene); }
     if (this.paused && this.controller.take('quit')) this.quitToMenu();
-    if (!this.paused && this.controller.take('inventory')) { panel.open(); this.tutorial.mark('inventory'); }
+    if (!this.paused && this.controller.take('inventory')) { panel.open(this.slot); this.tutorial.mark('inventory'); }
+    if (!this.paused && this.controller.take('guide')) this.guide.show();
     if (!this.paused && this.controller.take('book')) { this.book.open(); this.tutorial.mark('book'); }
     if (!this.paused && this.controller.take('board')) this.boardPanel?.toggle('board'); // T 大厅留言板
     if (!this.paused && this.controller.take('mail')) this.boardPanel?.toggle('mail');   // V 我的信箱
@@ -1037,17 +1091,23 @@ export class Game {
         if (this.visitSync.active) this.chatPanel?.open();
         else hud.showMessage('身边没有人，说了也听不见', 2);
       }
-      // 站在旅者旁边按 M 对话（系统内部先把 door 键吃掉，免得同时触发方块的"使用"）
-      this.travelerSys.tryTalk();
       this.survival!.toggleHungerKey();
       if (this.controller.take('toggleView')) this.toggleView();
       if (this.controller.take('respawn')) this.goHome();
       this.day.update(dt, this.renderer); this.worldCycles.update(dt, this.world);
+      // 先按新日期更新两位 NPC，再响应 M。只消费按下事件，快速点按也能对话。
+      this.travelerSys.tick(dt);
+      this.wanderTrader.tick(dt, this.travelerSys.position);
+      this.travelerSys.tryTalk();
+      this.wanderTrader.tryTalk();
       // 夜视（吃夜光蓝菇）与 CS 开枪都把世界临时提到大白天亮度，效果过后自动回到昼夜
       const vision = this.health!.isNightVision || this.csLocal.lightT > 0;
       this.renderer.setDaylight(vision ? 1 : this.day.daylight());
       // 局部天光：封闭洞穴/无窗室内完全没光（角色、怪物也一起黑），有窗/洞口按距离透一点光
-      this.renderer.setLocalLight(vision ? 1 : this.world.skyLightAt(body.x, body.y + PLAYER.EYE, body.z) / 15);
+      const openness=this.world.skyLightAt(body.x,body.y+PLAYER.EYE,body.z)/15;
+      this.renderer.setLocalLight(vision ? 1 : openness);
+      this.renderer.air.update((this.scene==='island'||this.scene==='visit')&&openness>.55&&!body.headInWater,
+        this.renderer.clock.value,body.x,body.y,body.z,this.day.daylight(),seasonOf(this.day.date),this.renderer.quality.tier);
       this.world.tickSpores(dt, (x, y, z, plantId) => {
         const mushroom = PLANT_TO_MUSHROOM[plantId];
         if (mushroom) this.world.setBlock(x, y, z, mushroom);
@@ -1071,26 +1131,17 @@ export class Game {
       this.fires.update(dt, this.world);
       const onFire = this.fires.fireAt(body.x, body.y, body.z);
       body.fireId = onFire === 'blue' ? 2 : onFire === 'red' ? 1 : 0;
-      const hev = health.update(dt, body, pev.fallDistance);
-      if (hev.hurt) hud.showMessage('哎呀！', 0.6);
-      if (hev.died) this.respawn();
-      // 春卷的 15 秒里不消耗饥饿（连同饥饿扣血一起跳过）
-      const starveDmg = health.noHungerT > 0 ? 0 : this.hunger!.update(dt);
-      if (starveDmg > 0) {
-        const sr = hurtPlayer(health, starveDmg);
-        if (sr.hurt) hud.showMessage('好饿！快吃东西！', 0.8);
-        if (sr.died) this.respawn();
-      }
+      this.survival!.tickVitals(dt, body, pev.fallDistance, this.fieldSurvival);
       // 竞技场「星空的世界」：掉下台面不判死，直接把人捞回台子中央
       if (this.scene === 'arena' && this.arena?.kind === 'void' && body.y < ARENA.FLOOR_Y - ARENA.FALL_RESET) {
         body.x = VOID_ARENA_SPAWN.x; body.y = VOID_ARENA_SPAWN.y; body.z = VOID_ARENA_SPAWN.z;
         body.vx = body.vy = body.vz = 0; body.fellFrom = body.y;
         hud.showMessage('掉下去啦，被拉回台面', 1.5);
-      } else if (body.y < VOID_Y) { this.respawn(); hud.showMessage('掉出世界啦！', 1.2); }
+      } else if (body.y < VOID_Y) this.respawn('坠出世界');
       const cp = Math.cos(body.pitch), dx = -Math.sin(body.yaw) * cp, dy = Math.sin(body.pitch), dz = -Math.cos(body.yaw) * cp;
       const mob = this.mobs.rayHit(body.x, body.y + PLAYER.EYE, body.z, dx, dy, dz, PLAYER.REACH);
       const hit = pick(this.world, body), waterHit = pickWater(this.world, body);
-      const blockDist = hit ? Math.hypot(hit.x + 0.5 - body.x, hit.y + 0.5 - (body.y + PLAYER.EYE), hit.z + 0.5 - body.z) : Infinity;
+      const blockDist = hit?.t ?? Infinity; // 比较表面距离，不能隔着墙角出拳
       const riding = this.vehicles.riding !== null;
       this.vehicles.update(dt, this.world, body, this.controller, this.inventory!, hud,
         Math.min(blockDist, mob?.dist ?? Infinity), this.slot, () => this.hud!.refreshHotbar(this.inventory!, this.slot));
@@ -1101,13 +1152,21 @@ export class Game {
       const potionHandled = knifeHandled || fishingHandled
         || (!riding && this.balls.handleInput(this.controller, this.inventory!, this.slot, body, hud))
         || (!riding && this.potions.handleInput(this.controller, this.inventory!, this.slot, body, hud, hit, this.highlight));
-      if (!potionHandled && !riding && mob && mob.dist <= blockDist) {
-        this.highlight.visible = false; this.playerActions!.cancelMining(); hud.setProgress(0);
-        this.combat!.update(mob, body, dt, (a) => this.survival!.useAnimal(a), (animal) => this.survival!.useAnimalRope(animal));
+      const aimed = mob && mob.dist <= blockDist ? mob : null;
+      const target = !potionHandled && !riding ? aimed : null;
+      const hpBefore = target?.mob.hp ?? 0;
+      this.playerActions!.advanceTool(dt);
+      this.combat!.update(target, body, dt, (a) => this.survival!.useAnimal(a), (animal) => this.survival!.useAnimalRope(animal));
+      if (target) {
+        this.highlight.visible = false; this.playerActions!.cancelMining();
+        if (hpBefore > target.mob.hp) {
+          this.meters.hit(hpBefore - Math.max(0, target.mob.hp));
+          if (target.mob.dead && 'fullHp' in target.mob) this.guide.victory();
+        }
       } else if (!potionHandled) {
         if (hit) { this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); this.highlight.visible = true; }
         else this.highlight.visible = false;
-        if (riding) { this.playerActions!.cancelMining(); hud.setProgress(0); }
+        if (riding) this.playerActions!.cancelMining();
         else this.playerActions!.updateMining(dt, hit?.x ?? null, hit?.y ?? null, hit?.z ?? null, waterHit);
       }
       this.playerActions!.placeItem(hit, body);
@@ -1128,7 +1187,7 @@ export class Game {
       this.router.voidTick(dt, body);
       if (this.scene === 'island' || this.scene === 'void' || this.scene === 'arena') {
         // 虚空里 mobs 只更新已有的怪（spawn 的地面探测在虚空全落空，不会乱刷）
-        this.mobs.update(dt, body.x, body.y, body.z, this.scene === 'island' && this.day.time >= DAY.NIGHT_FROM, this.day.time);
+        this.mobs.update(dt, body.x, body.y, body.z, this.scene === 'island' && this.day.time >= DAY.NIGHT_FROM, this.day.time, this.fieldSurvival);
       }
       this.potions.update(dt, this.world); this.knife!.update(dt, this.world);
       // 沙球 / 雪球往前飞；风怪扔的砸中玩家时结算扣血和减速（放在 mobs.update 后面：怪刚举的「扔球」旗子这一帧就扔出去）
@@ -1136,9 +1195,7 @@ export class Game {
       this.fishing.update(dt, body);
       this.fireworks!.update(dt);
       if (this.scene === 'cs') this.csLocal.tick(dt, body);
-      this.travelerSys.tick(dt);
       this.mobs.calmStars = health.isCleanse; // 春卷/甜饼的负面豁免期间星空尸不主动
-      this.trapSys.pouchTick(dt, body);
       this.weather.snowTick(dt, body);
       this.weather.fluffTick(dt, body);
       this.visitAvatar.update(dt, body.x, body.z);
@@ -1150,6 +1207,9 @@ export class Game {
       if (this.scene !== 'hall') this.router.streamChunks(2);
       this.chunkMeshes.rebuildDirty(this.world); this.world.updateFurnaces(dt);
       hud.refreshHotbar(this.inventory!, this.slot);
+      this.meters.target(aimed, this.mobs, body);
+      this.meters.gearState(this.inventory!, this.slot, body, health);
+      this.guide.update(dt, this.world, body, this.scene === 'island', this.book.progressCount, this.inventory!.armor.filter(Boolean).length);
       hud.update(dt, health.hp, health.oxygen, this.hunger!.value);
     }
     this.renderFrame(body, dt);

@@ -31,6 +31,7 @@ export class TimedEffects {
   }
 
   /** 清空全部中毒效果，返回清掉了几份（蒲公英凉茶解毒用） */
+  get remaining(){return this.effects.reduce((t,e)=>Math.max(t,e.left),0)}
   clear(): number {
     const n = this.effects.length;
     this.effects = [];

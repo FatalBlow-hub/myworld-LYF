@@ -43,13 +43,21 @@ export function maybeSpawnBoss(sim: PvzSim): void {
   sim.pushLog('腐败机甲登场了！');
 }
 
+/** 限伤按对局时间刷新。连续电击能暂停首领行动，但不能让限伤额度永久用尽。 */
+export function tickDamageWindow(z: Zombie, dt: number): void {
+  if (z.kind !== 'ufo' && z.kind !== 'jship') return;
+  z.dmgT = (z.dmgT ?? 1) - dt;
+  if (z.dmgT <= 1e-9) {
+    z.dmgT = 1 + (Math.min(0, z.dmgT) % 1);
+    z.dmgAcc = 0;
+  }
+}
+
 /** BOSS 每帧行为：召唤/喷球/换行；站桩不吃不走 */
 export function tickBossZombie(sim: PvzSim, z: Zombie, dt: number): void {
   if (z.kind === 'jship') {
     // 翡翠之船：照飞碟的那一套（限伤额度的 1 秒窗口、每 5 秒在后三排换行），但 45 秒才行动一次。
     // 一行动 = 千巨向前（五排各一个巨人）+ 随机召唤一只僵尸（哪一种都有可能，落在船自己这一排）
-    z.dmgT = (z.dmgT ?? 1) - dt;
-    if (z.dmgT <= 0) { z.dmgT = 1; z.dmgAcc = 0; }
     z.rowT = (z.rowT ?? JADE_SHIP_ROW_EVERY) - dt;
     z.summonT = (z.summonT ?? JADE_SHIP_ACT_EVERY) - dt;
     if (z.rowT <= 0) { z.rowT = JADE_SHIP_ROW_EVERY; z.row = ROWS - 1 - Math.floor(Math.random() * 3); }
@@ -64,9 +72,6 @@ export function tickBossZombie(sim: PvzSim, z: Zombie, dt: number): void {
     return;
   }
   if (z.kind === 'ufo') {
-    // 限伤额度的 1 秒窗口按真实时间走：每满 1 秒重新放开 12.5 的额度（额度的累加和判断在 engine.hurt）
-    z.dmgT = (z.dmgT ?? 1) - dt;
-    if (z.dmgT <= 0) { z.dmgT = 1; z.dmgAcc = 0; }
     z.summonT = (z.summonT ?? UFO_SUMMON) - dt;
     z.ballT = (z.ballT ?? UFO_BIKE_EVERY) - dt;
     z.rowT = (z.rowT ?? 5) - dt;

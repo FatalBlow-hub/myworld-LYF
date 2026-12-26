@@ -1,0 +1,414 @@
+/* 背包、腰包、工作台、箱子和染色台共用的物品格。 */
+.inv-window {
+  --cell: min(51px, calc((100vw - 88px) / 9));
+  --gap: 4px;
+}
+.inv-grid,
+.craft-grid {
+  display: grid;
+  gap: var(--gap);
+  justify-content: center;
+}
+.inv-grid.creative {
+  max-height: min(36dvh, 270px);
+  overflow: auto;
+  padding: 4px;
+  justify-content: start;
+}
+.slotbox {
+  --slot: var(--cell);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--cell);
+  height: var(--cell);
+  border: 2px solid #b99560;
+  border-radius: 5px;
+  background: #e2cda7;
+  box-shadow:
+    inset 0 3px #ae9266,
+    inset 0 -2px #fff1ce;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+}
+.slotbox:not(:empty) {
+  border-color: #967349;
+  background: #ebd6ab;
+  box-shadow:
+    inset 0 4px #a38661,
+    inset 0 -3px #fff1ce;
+}
+.slotbox.sel {
+  outline: 3px solid #ed9d28;
+  outline-offset: 0;
+  background: #fff4bc;
+}
+.slotbox:hover {
+  border-color: #694421;
+  background-color: #ffe394;
+}
+.slotbox.dye-swatch:hover {
+  filter: brightness(1.2);
+}
+.slotbox.result {
+  background: #b4d982;
+  border-color: #618740;
+}
+.slotbox.locked img {
+  opacity: 0.42;
+}
+.slotbox[data-empty]:empty:before {
+  content: attr(data-empty);
+  color: #805736;
+  font-size: 12px;
+}
+.held-item {
+  position: fixed;
+  z-index: 65;
+  pointer-events: none;
+  width: 36px;
+  height: 36px;
+}
+.held-item img {
+  width: 100%;
+  height: 100%;
+}
+.held-item .count {
+  --slot: 46px;
+}
+.inv-window.backpack {
+  padding: 0;
+  gap: 0;
+  --cell: clamp(34px, min(11vh, 6.15vw), 61px);
+  --side: clamp(222px, 30vw, 316px);
+}
+.bag-main,
+.bench-body {
+  padding: 16px;
+}
+.bag-main {
+  display: grid;
+  grid-template-columns: var(--side) auto;
+  gap: 16px;
+}
+.bag-title .split-one {
+  margin-left: auto;
+}
+.bag-title .split-one + .sky-close {
+  margin-left: 0;
+}
+.bag-side,
+.bag-pack,
+.bench-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bag-caption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 17px;
+  font-weight: 900;
+}
+.bag-caption small {
+  color: #795336;
+  font-weight: 500;
+}
+.bag-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+.bag-tabs button {
+  padding: 5px 0;
+  font-size: 15px;
+}
+.bag-detail,
+.bag-equipment,
+.bag-manual {
+  background: #f4dfa9;
+  border: 2px solid #c99b55;
+  border-radius: 7px;
+  box-shadow: inset 0 3px #f8ecbf;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  flex: 1;
+  padding: 8px;
+  text-align: center;
+  gap: 5px;
+  min-height: 175px;
+}
+.bag-detail > img,
+.bag-detail > svg {
+  width: clamp(44px, 9vmin, 70px);
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px #452e203d);
+}
+.bag-detail > svg {
+  opacity: 0.65;
+}
+.bag-detail strong {
+  font-size: 18px;
+}
+.bag-detail small,
+.bag-status {
+  color: #705034;
+  font-size: 14px;
+}
+.bag-status {
+  text-align: center;
+  line-height: 1.4;
+}
+.bag-detail .block {
+  width: 90%;
+  white-space: nowrap;
+  padding-inline: 6px;
+  height: 48px;
+  margin: 5px 0;
+  --lift: 4px;
+}
+.bag-quick {
+  margin-block: auto;
+}
+.inv-top,
+.inv-left,
+.craft-area {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.armor-col,
+.avatar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.armor-col {
+  --cell: clamp(34px, 6vmin, 49px);
+}
+.player-preview {
+  background: linear-gradient(#94d9ee 66%, #b6d668 66%);
+  border: 2px solid #8c7942;
+  border-radius: 5px;
+}
+.avatar-swap {
+  font-size: 13px;
+}
+.craft-grid {
+  grid-template-columns: repeat(2, var(--cell));
+}
+.craft-arrow {
+  font-size: 23px;
+  color: #70451f;
+}
+.bag-manual {
+  --cell: clamp(40px, 6.2vmin, 54px);
+}
+.bench-body .inv-sub {
+  text-align: center;
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .inv-window.backpack {
+    --cell: clamp(31px, min(10.6dvh, 5vw), 50px);
+    --gap: 3px;
+    --side: clamp(208px, 27vw, 267px);
+  }
+  .bag-main,
+  .bench-body {
+    padding: 9px 12px;
+    gap: 11px;
+  }
+  .bag-side,
+  .bag-pack {
+    gap: 5px;
+  }
+  .bag-status,
+  .bag-detail small {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+  .bag-tabs button {
+    padding: 3px 0;
+    font-size: 13px;
+    min-height: 31px;
+  }
+  .bag-detail,
+  .bag-manual,
+  .bag-equipment {
+    min-height: 0;
+    gap: 2px;
+    padding: 4px;
+  }
+  .bag-detail strong {
+    font-size: 15px;
+  }
+  .bag-detail .block {
+    height: 39px;
+    font-size: 14px;
+  }
+  .bag-detail > svg,
+  .bag-detail > img {
+    width: 38px;
+  }
+  .bag-caption {
+    font-size: 14px;
+    line-height: 1.3;
+  }
+  .bag-title {
+    padding: 3px 10px;
+  }
+  .bag-title h2 {
+    font-size: 18px;
+  }
+  .bag-title .split-one {
+    min-height: 33px;
+    padding: 3px 9px;
+  }
+  .armor-col {
+    --cell: clamp(29px, 8.2vh, 40px);
+    gap: 2px;
+  }
+  .avatar-swap {
+    min-height: 29px;
+    padding: 3px 7px;
+  }
+  .player-preview {
+    height: min(32vh, 125px) !important;
+    width: auto !important;
+    aspect-ratio: 1;
+  }
+  .bag-quick .quick-list {
+    gap: 3px;
+  }
+  .bag-quick .quick-list button {
+    font-size: 13px;
+    line-height: 1.15;
+    padding: 3px 4px;
+    gap: 5px;
+  }
+  .bag-quick .quick-list img {
+    width: 27px;
+  }
+  .bag-quick .quick-list b {
+    padding: 3px 5px;
+    font-size: 12px;
+  }
+  .bag-quick .quick-list button:disabled b {
+    padding: 0;
+  }
+  .bench-body {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    column-gap: 15px;
+    row-gap: 4px;
+  }
+  .bench-body > .craft-area {
+    grid-row: 1/4;
+  }
+  .bench-body:has(.creative) {
+    display: flex;
+    gap: 6px;
+    --cell: clamp(30px, min(7.5dvh, 4.5vw), 38px);
+  }
+  .bench-body:has(.creative) > .inv-sub {
+    display: none;
+  }
+  .bench-body .creative {
+    max-height: 32vh;
+  }
+}
+@media (max-width: 660px), (orientation: portrait) {
+  .inv-window {
+    --gap: 2px;
+    --cell: min(44px, calc((100vw - 84px) / 9));
+  }
+  .inv-window.backpack {
+    --gap: 3px;
+    --cell: min(54px, calc((100vw - 78px) / 9));
+  }
+  .bag-main,
+  .bench-body {
+    display: flex;
+    flex-direction: column;
+    padding: 9px;
+    gap: 8px;
+  }
+  .bag-main {
+    max-width: 95vw;
+  }
+  .bag-title {
+    padding: 4px 10px;
+  }
+  .bag-caption {
+    font-size: 14px;
+  }
+  .bag-side,
+  .bag-pack {
+    gap: 5px;
+  }
+  .bag-status {
+    font-size: 12px;
+  }
+  .bag-detail {
+    min-height: 128px;
+    display: grid;
+    grid-template-columns: 30% 1fr;
+    justify-content: stretch;
+    gap: 2px;
+    align-content: center;
+  }
+  .bag-detail img,
+  .bag-detail svg {
+    grid-row: 1/4;
+    justify-self: center;
+    width: 55px;
+  }
+  .bag-detail .block {
+    height: 40px;
+    justify-self: center;
+  }
+  .bag-detail strong {
+    font-size: 15px;
+  }
+  .bag-detail small {
+    font-size: 12px;
+  }
+  .bag-tabs button {
+    font-size: 14px;
+  }
+  .bag-equipment,
+  .bag-manual {
+    min-height: 175px;
+  }
+  .armor-col {
+    --cell: 34px;
+  }
+  .bench-body .inv-top {
+    flex-direction: column;
+  }
+  .bench-body .avatar-col {
+    flex-direction: row;
+  }
+  .bench-body .player-preview {
+    height: 70px !important;
+    width: auto !important;
+    aspect-ratio: 76/132;
+  }
+  .bench-body .creative {
+    max-height: 27dvh;
+  }
+}
+@media (max-height: 335px) and (orientation: landscape) {
+  .bag-status {
+    display: none;
+  }
+  .bag-side {
+    gap: 2px;
+  }
+}

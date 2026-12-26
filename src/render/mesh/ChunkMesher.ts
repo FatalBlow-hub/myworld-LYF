@@ -1,3 +1,4 @@
+import { variant } from '../textures/Valley';
 /** 区块网格化 — 把方块数据变成三角形：普通方块只画看得见的面，异形方块按碰撞盒画 */
 
 import * as THREE from 'three';
@@ -46,6 +47,7 @@ function createGeoArrays(): GeoArrays {
 
 const DEFAULT_AO: readonly [number, number, number, number] = [1, 1, 1, 1];
 const DEFAULT_EFFECT: readonly [number, number, number, number] = [0, 0, 0, 0];
+const CANOPY = [.28,.28,.28,.28] as const;
 const WATER_TOP_EFFECT: readonly [number, number, number, number] = [1, 1, 1, 1];
 const CROSS_FRONT_EFFECT: readonly [number, number, number, number] = [0, 0, 1, 1];
 const CROSS_BACK_EFFECT: readonly [number, number, number, number] = [1, 1, 0, 0];
@@ -310,7 +312,7 @@ export function meshChunk(world: World, cx: number, cz: number, atlas: Atlas): C
           if (def.oriented && dirIndex(face.n) === (meta + 2) % 4 && def.tex.front) {
             texKey = def.tex.front;
           }
-          const uvRect = atlas.uv(texKey);
+          const uvRect = atlas.uv(variant(texKey,wx,y,wz));
           const verts = face.v.map(([vx, vy, vz]) => {
             // 水面下沉一点（最上面一层水才下沉）
             const dip = id === WATER && face.n[1] === 1 && world.getBlock(wx, y + 1, wz) !== WATER
@@ -319,7 +321,7 @@ export function meshChunk(world: World, cx: number, cz: number, atlas: Atlas): C
           });
           const ao = def.glow ? DEFAULT_AO : sampleFaceAO(world, wx, y, wz, face);
           const shade = def.glow ? 1 : faceShade(face.n);
-          const effects = isLiquid(id) && face.n[1] === 1 && !isLiquid(nid) ? WATER_TOP_EFFECT : DEFAULT_EFFECT;
+          const effects = isLiquid(id) && face.n[1] === 1 && !isLiquid(nid) ? WATER_TOP_EFFECT : texKey.startsWith('leaves') ? CANOPY : DEFAULT_EFFECT;
           const light = def.glow ? 1 : skyAt(x + face.n[0], y + face.n[1], z + face.n[2]);
           pushQuad(target, verts, face.n, uvRect, false, ao, shade, effects, light);
         }

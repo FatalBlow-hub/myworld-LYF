@@ -6,6 +6,7 @@ import {
 } from './data';
 import { SPACE_SKIN } from './space-data';
 import { JADE_CARD_GEMS, JADE_CARD_FREEZE } from './jade-data';
+import { pushBack } from './knockback';
 import { isBossKind } from './boss';
 
 /** 使用一张助力卡（一次性生效），返回提示文案 */
@@ -26,8 +27,8 @@ export function applyCard(sim: PvzSim, kind: CardKind): string {
     case 'hourglass': if (sim.wave < sim.level.waves.length) sim.waveWait += HOURGLASS_DELAY; break;
     case 'wind':
       for (const z of sim.zombies) {
-        if (z.dead || z.kind === 'white' || z.kind === 'red' || z.kind === 'diamond' || z.kind === 'mech') continue;
-        z.x += WIND_PUSH;
+        if (z.dead || z.kind === 'white' || z.kind === 'red' || z.kind === 'diamond' || z.kind === 'jwhite' || z.kind === 'jred') continue;
+        pushBack(z, WIND_PUSH);
       }
       break;
     case 'freePlant': sim.freeNext = true; break;

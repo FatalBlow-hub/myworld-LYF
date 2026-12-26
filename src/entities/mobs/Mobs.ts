@@ -1,3 +1,4 @@
+import { fall } from '../../render/art/VoxelParts';
 /** 活物总管 — 动物、僵尸、苦力怕和鱼的生成/消失/每帧更新/被打死掉东西，Game 只管喊它干活 */
 
 import * as THREE from 'three';
@@ -43,7 +44,7 @@ export class Mobs {
     /** 河豚扎到玩家了（扣血 + 提示归 Game 管） */
     private onPufferSting: (damage: number) => void = () => {},
     /** 苦力怕爆炸了（方块已经炸没，玩家受伤/提示归 Game 管）；x,y,z 是苦力怕自己的脚底位置，
-     *  玩家在不在攻击范围里（所有怪物共用的 MOB_ATTACK）按它算 */
+     *  玩家在不在攻击范围里（MOB_ATTACK）按它算 */
     private onCreeperExplode: (x: number, y: number, z: number) => void = () => {},
     /** 风怪（沙风怪 / 风雪怪）到点要扔球了：z 是扔球的怪，px/py/pz 是玩家脚底的位置（球归 Game 那边的 Balls 扔） */
     private onWindThrow: (z: Zombie, px: number, py: number, pz: number) => void = () => {},
@@ -88,7 +89,7 @@ export class Mobs {
 
   /** 每帧：活物都走起来 + 定时检查「走远的消失、不够数的补刷」
    *  night = 现在是黑夜；dayTime = 游戏内第几秒（腐败人只在黑夜尾巴上刷） */
-  update(dt: number, px: number, py: number, pz: number, night: boolean, dayTime: number): void {
+  update(dt: number, px: number, py: number, pz: number, night: boolean, dayTime: number, field = false): void {
     const babies: Animal[] = [];
     for (const a of this.animals) {
       a.update(dt, this.world, px, py, pz);
@@ -111,7 +112,8 @@ export class Mobs {
       this.animals = this.animals.filter((a) => !a.dead);
     }
 
-    // 玩家走近洞穴：把洞里存着的僵尸/血尸/腐败人/苦力怕放出来；之后天然矿洞还会持续刷怪
+    // 玩家走近洞穴：把洞里存着的僵尸/血尸/腐败人/苦力怕放出来（世界生成时就住着的，每个洞只放这一次）；
+    // 之后天然矿洞还会持续刷怪（2026-12-26 用户定：洞里和洞外附近都刷）
     this.spawnCaveMobs(px, pz);
     this.caveSpawns.tick(dt, px, pz, this.zombies, this.creepers);
 
@@ -119,7 +121,7 @@ export class Mobs {
     for (const z of this.zombies) {
       // 春卷/圣诞甜饼的负面豁免期间：星空尸不主动追人（其他怪照常）
       const starCalm = this.calmStars && z.kind === 'star';
-      if (z.update(dt, this.world, px, py, pz, !starCalm)) this.onPlayerHit(z.damage, z.kind);
+      if (z.update(dt, this.world, px, py, pz, !starCalm, field && !z.inChallenge)) this.onPlayerHit(z.damage, z.kind);
       if (z.windThrow) this.onWindThrow(z, px, py, pz); // 风怪这帧要扔球（旗子只举一帧）
       // 腐败人：玩家走进 3 格内立刻吐第一只老鼠，之后每 3 秒一只
       if (!z.dead && z.kind === 'corrupt') {
@@ -136,12 +138,12 @@ export class Mobs {
     }
     this.zombies.push(...summoned);
 
-    // 苦力怕：玩家走进它的攻击范围（所有怪物共用的 MOB_ATTACK）就点燃，6 秒后爆炸
+    // 苦力怕：玩家走进它的攻击范围（MOB_ATTACK）就点燃，6 秒后爆炸
     for (const c of [...this.creepers]) {
       if (c.update(dt, px, py, pz)) this.explodeCreeper(c);
     }
     if (this.creepers.some((c) => c.dead)) {
-      for (const c of this.creepers.filter((c) => c.dead)) this.scene.remove(c.group);
+      for (const c of this.creepers.filter((c) => c.dead)) fall(this.scene,c.group);
       this.creepers = this.creepers.filter((c) => !c.dead);
     }
 
@@ -263,7 +265,7 @@ export class Mobs {
   }
 
   /** 苦力怕爆炸：5×5×5 格内方块直接变空气，范围内的其它生物（僵尸/动物/别的苦力怕）各扣 10 点；
-   *  玩家在不在炸得到的范围里不看这 5×5×5，按所有怪物共用的攻击范围算，交给 Game 判 */
+   *  玩家在不在炸得到的范围里按苦力怕的点燃范围算，交给 Game 判 */
   private explodeCreeper(c: Creeper): void {
     if (c.dead) return;
     c.dead = true;
@@ -417,7 +419,8 @@ export class Mobs {
 
   /** 活物被打死：消失 + 掉东西（僵尸掉得多，还可能掉熟肉） */
   kill(mob: Animal | Zombie | Fish | Creeper): void {
-    this.scene.remove(mob.group);
+    if(mob instanceof Zombie || mob instanceof Creeper) fall(this.scene,mob.group);
+    else this.scene.remove(mob.group);
     if (mob instanceof Fish) this.fish = this.fish.filter((x) => x !== mob);
     else if (mob instanceof Zombie) this.zombies = this.zombies.filter((x) => x !== mob);
     else if (mob instanceof Creeper) { this.creepers = this.creepers.filter((x) => x !== mob); return; }

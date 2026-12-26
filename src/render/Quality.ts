@@ -7,6 +7,14 @@ const MEDIUM_GPU_RE = /Intel.*HD|UHD Graphics|Mali-|Adreno \(TM\) [1-5]/i;
 
 const TIER_ORDER: readonly QualityTier[] = ['high', 'medium', 'low'];
 
+const key='bw_valley_low';
+let saver=false;
+try { if(typeof window!=='undefined')saver=window.localStorage.getItem(key)==='1' } catch { /* 仅当前会话 */ }
+export function isSaver(){return saver}
+export function setSaver(low:boolean) {
+  saver=low;
+  try{localStorage.setItem(key,low?'1':'0')}catch{ /* 禁用本机存储 */ }
+}
 /** 用临时 canvas 读取显卡渲染器字符串并判定初始画质档位，任何异常或缺失均兜底返回 high */
 export function detectQualityTier(): QualityTier {
   try {
@@ -47,11 +55,11 @@ export class QualityMonitor {
   }
 
   get tier(): QualityTier {
-    return this.currentTier;
+    return saver?'low':this.currentTier;
   }
 
   get preset(): QualityPreset {
-    return QUALITY_PRESETS[this.currentTier];
+    return QUALITY_PRESETS[this.tier];
   }
 
   /** 每帧调用：记录帧耗并在滑窗均值超阈值时降一档；返回新档位（未降档返回 null） */
@@ -62,7 +70,7 @@ export class QualityMonitor {
     }
     const rawDt = nowMs - this.lastTimeMs;
     this.lastTimeMs = nowMs;
-    if (rawDt <= 0 || this.currentTier === 'low') return null;
+    if (rawDt <= 0 || this.tier === 'low') return null;
 
     const dt = Math.min(rawDt, QUALITY_ADAPT.MAX_FRAME_MS);
     const cap = this.samples.length;

@@ -18,6 +18,7 @@ export interface PickupDeps {
   inventory: Inventory;
   hud: Hud;
   book: RecipeBook;
+  received?:(id:number,n:number)=>void;
   /** 当前掉落物列表（会被整体替换，所以用 getter） */
   drops: () => ItemDrop[];
 }
@@ -32,11 +33,12 @@ export class Pickup {
 
   /** 掉落物滚一帧 + 吸进背包：返回还活着的掉落物 */
   update(dt: number, body: PlayerBody): ItemDrop[] {
-    const { drops, world, inventory, hud, scene, book } = this.d;
+    const { drops, world, inventory, hud, book } = this.d;
     const papers: string[] = [];
     let goldenPaper = false;
     for (const d of drops()) {
       if (d.update(dt, world, body)) {
+        if(d.itemId===DIY_MANUAL||d.itemId===DIY_GOLD_MANUAL||isWindManual(d.itemId))this.d.received?.(d.itemId,d.count);
         if (d.itemId === DIY_MANUAL) {
           for (let i = 0; i < d.count; i++) papers.push(book.learn().text);
           hud.showMessage(d.count > 1
@@ -62,7 +64,7 @@ export class Pickup {
           } else {
             const take = Math.min(room, d.count);
             inventory.add(d.itemId, take, undefined, d.pc); // 电脑带着编号进包
-            hud.showMessage(`+${take} ${BLOCKS[d.itemId].cn}`);
+            if(this.d.received)this.d.received(d.itemId,take);else hud.showMessage(`+${take} ${BLOCKS[d.itemId].cn}`);
             d.count -= take;
             if (d.count > 0) {
               // 只装得下一部分：剩下的弹回地上
@@ -72,7 +74,7 @@ export class Pickup {
           }
         }
       }
-      if (d.dead) scene.remove(d.mesh);
+      if (d.dead) d.dispose();
     }
     const unlocks = book.checkCollectionUnlocks(inventory);
     if (unlocks.length) {

@@ -57,7 +57,7 @@ export class VisitMenu {
 
     this.reqSubEl = document.createElement('p');
     this.reqSubEl.className = 'inv-sub';
-    Object.assign(this.reqSubEl.style, { color: '#333', marginBottom: '8px', textAlign: 'center' });
+    Object.assign(this.reqSubEl.style, { color: 'var(--muted)', marginBottom: '8px', textAlign: 'center' });
     reqWin.appendChild(this.reqSubEl);
 
     reqWin.appendChild(makeBtn('同意（进入权限设置）', '#4a7c3a', () => {
@@ -88,7 +88,7 @@ export class VisitMenu {
 
     this.permSubEl = document.createElement('p');
     this.permSubEl.className = 'inv-sub';
-    Object.assign(this.permSubEl.style, { color: '#555', textAlign: 'center', marginBottom: '4px' });
+    Object.assign(this.permSubEl.style, { color: 'var(--muted)', textAlign: 'center', marginBottom: '4px' });
     permWin.appendChild(this.permSubEl);
 
     const modes: { mode: VisitPermMode; text: string }[] = [
@@ -99,7 +99,7 @@ export class VisitMenu {
     const radioMap = {} as Record<VisitPermMode, HTMLInputElement>;
     for (const item of modes) {
       const lbl = document.createElement('label');
-      Object.assign(lbl.style, { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#222', cursor: 'pointer' });
+      Object.assign(lbl.style, { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--muted)', cursor: 'pointer' });
       const r = document.createElement('input');
       r.type = 'radio'; r.name = 'visit-perm-mode'; r.value = item.mode;
       r.addEventListener('change', () => { if (r.checked) { this.selectedMode = item.mode; this.syncFruitState(); } });
@@ -113,7 +113,7 @@ export class VisitMenu {
 
     this.fruitLabelEl = document.createElement('label');
     Object.assign(this.fruitLabelEl.style, {
-      display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#222',
+      display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--muted)',
       cursor: 'pointer', padding: '6px 8px', background: 'rgba(0,0,0,0.06)', borderRadius: '4px',
     });
     this.fruitCheckEl = document.createElement('input');
@@ -127,7 +127,7 @@ export class VisitMenu {
     // 放置方块权限：默认不勾（保持旧行为「访客不允许放置」），岛主勾了才放行
     const placeLabel = document.createElement('label');
     Object.assign(placeLabel.style, {
-      display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#222',
+      display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--muted)',
       cursor: 'pointer', padding: '6px 8px', background: 'rgba(0,0,0,0.06)', borderRadius: '4px',
     });
     this.placeCheckEl = document.createElement('input');
@@ -141,7 +141,7 @@ export class VisitMenu {
     // 误伤开关：默认不勾（谁都打不了谁），勾了双方都能打对方、每拳半颗心
     const friendlyLabel = document.createElement('label');
     Object.assign(friendlyLabel.style, {
-      display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#222',
+      display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--muted)',
       cursor: 'pointer', padding: '6px 8px', background: 'rgba(0,0,0,0.06)', borderRadius: '4px',
     });
     this.friendlyCheckEl = document.createElement('input');

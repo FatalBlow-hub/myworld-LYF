@@ -1,3 +1,4 @@
+import { coat } from '../../render/art/Coat';
 /** 动物 — 牛/猪/羊在世界闲逛：受重力、撞墙会绕路、挨打掉血、死了掉肉。
  *  驯服的动物（羊/猫/仓鼠）一直跟着玩家：在玩家周围 ANIMAL.TAME_ROAM_DIST 格的圈里随便走，出圈就走回来（2026-12-19 用户定）。
  *  仓鼠只有一种来路：腐败老鼠被胡萝卜驯服后变的，野外不刷、不会生崽 */
@@ -126,6 +127,7 @@ export class Animal {
     }
     this.x = x; this.y = y; this.z = z;
     this.buildMesh();
+    coat(this.group,this.isBird?'feather':this.kind==='sheep'?'wool':this.kind==='cat'?'tabby':'fur');
     this.syncMesh();
   }
 
@@ -316,6 +318,12 @@ export class Animal {
     box(0.24, 0.18, 0.12, 0, 0.88, -0.92, d.snout);   // 口鼻
     box(0.06, 0.08, 0.02, -0.12, 1.02, -0.87, 0x222222); // 左眼
     box(0.06, 0.08, 0.02, 0.12, 1.02, -0.87, 0x222222);  // 右眼
+    // 眼睛的点光和耳尖跟随幼崽整体缩放。
+    for (const side of [-1, 1]) {
+      box(.024,.027,.012,.12*side-.009,1.038,-.884,0xfff5d0);
+      if (this.kind!=='cow')box(.125,.085,.09,.232*side,1.085,-.67,d.head);
+      if (this.kind==='pig')box(.035,.043,.015,.057*side,.883,-.984,0x8a4050);
+    }
     // 四条腿
     box(0.16, 0.35, 0.16, -0.28, 0.17, -0.4, d.leg);
     box(0.16, 0.35, 0.16, 0.28, 0.17, -0.4, d.leg);

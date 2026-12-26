@@ -73,6 +73,7 @@ interface RouterCtx {
   restoreBody: (save: SaveData) => void;
   islandSave: () => SaveData | null;
   saveSlot: () => number;
+  hotbarSlot: () => number;
   everCreative: () => boolean;
   setEverCreative: (v: boolean) => void;
   spawn: () => Pos;
@@ -215,11 +216,11 @@ export class SceneRouter {
     this.withKeptInventory(() => this.ctx.restoreSaveState(save));
     this.ctx.setCoins(keepCoins); this.ctx.hud()!.setCoins(keepCoins);
     this.ctx.restoreBody(save); this.streamChunks(Infinity); this.ctx.chunkMeshes.rebuildDirty(this.ctx.world);
-    this.ctx.hud()!.selectSlot(this.ctx.saveSlot()); this.ctx.hud()!.refreshHotbar(this.ctx.inventory()!, this.ctx.saveSlot());
+    this.ctx.hud()!.selectSlot(this.ctx.hotbarSlot()); this.ctx.hud()!.refreshHotbar(this.ctx.inventory()!, this.ctx.hotbarSlot());
     this.ctx.hud()!.showHallSwitch(false, this.ctx.islandType()); this.ctx.saveNow();
   }
 
-  /** 走进灵魂蓝传送门：本岛先存档（传送门方块跟着档走）→ 清空场景 → 造 9×9 虚空平台 → 落到平台上 */
+  /** 走进灵魂蓝传送门：本岛先存档（传送门方块跟着档走）→ 清空场景 → 造虚空平台 → 落到平台上 */
   enterVoid(): void {
     if (this.sceneValue === 'island') this.ctx.saveNow();
     this.ctx.panels.closeAll(); this.ctx.clearScene();
@@ -232,7 +233,7 @@ export class SceneRouter {
     body.x = s.x; body.y = s.y; body.z = s.z;
     body.vx = body.vy = body.vz = 0; body.fellFrom = body.y;
     this.portalCd = PORTAL.COOLDOWN; this.voidGhostT = 0;
-    this.ctx.hud()!.showMessage('来到了灵魂虚空！脚下是 9×9 的小平台，小心幽灵鬼，别掉下去', 4);
+    this.ctx.hud()!.showMessage(`来到了灵魂虚空！脚下是 ${VOID_REALM.PLATFORM}×${VOID_REALM.PLATFORM} 的平台，小心幽灵鬼，别掉下去`, 4);
   }
 
   /** 从灵魂虚空回本岛：直接走大厅那套「读档+保背包」的回程，回来人还站在本岛传送门里（有传送冷却不怕被吸回去） */
@@ -259,7 +260,7 @@ export class SceneRouter {
     body.vx = body.vy = body.vz = 0; body.fellFrom = body.y;
     this.ctx.health()!.respawn();   // 开局全员满血
     this.ctx.hunger()?.respawn();
-    hud.refreshHotbar(inv, this.ctx.saveSlot());
+    hud.refreshHotbar(inv, this.ctx.hotbarSlot());
     hud.showMessage(`CS 大赛开始！${mode === '3v3' ? '3V3' : '1V1'} 五局三胜，准备阶段按 M 开商店`, 4);
   }
 
@@ -270,7 +271,7 @@ export class SceneRouter {
     if (won) this.ctx.addCoins(CS.REWARD);
     this.enterHall();
     this.ctx.hud()?.showMessage(won ? `整套打赢了！奖励 ${CS.REWARD} 岛币，比赛物品已清空` : '整套打输了，比赛物品已清空', 4);
-    this.ctx.hud()?.refreshHotbar(this.ctx.inventory()!, this.ctx.saveSlot());
+    this.ctx.hud()?.refreshHotbar(this.ctx.inventory()!, this.ctx.hotbarSlot());
   }
 
   /** 联机对战进图（服务端说"准备"了才进）：扣报名费 → 建沙漠图 → 清包发枪 */
@@ -294,7 +295,7 @@ export class SceneRouter {
     this.ctx.csOnline()!.respawnAt(this.ctx.body()!);
     this.ctx.health()!.respawn();
     this.ctx.hunger()?.respawn();
-    hud.refreshHotbar(inv, this.ctx.saveSlot());
+    hud.refreshHotbar(inv, this.ctx.hotbarSlot());
     hud.showMessage('联机 CS 开赛！沙漠图，五局三胜', 4);
   }
 
@@ -316,7 +317,7 @@ export class SceneRouter {
     if (won) this.ctx.addCoins(CS.REWARD);
     this.enterHall();
     this.ctx.hud()?.showMessage(won ? `整套打赢了！奖励 ${CS.REWARD} 岛币` : '整套打输了，比赛物品已清空', 4);
-    this.ctx.hud()?.refreshHotbar(this.ctx.inventory()!, this.ctx.saveSlot());
+    this.ctx.hud()?.refreshHotbar(this.ctx.inventory()!, this.ctx.hotbarSlot());
   }
 
   /** 报名进极限季节挑战：扣 2 岛币 → 建图 → 快照并清空背包 → 血量置 1 → 开表 */
@@ -340,7 +341,7 @@ export class SceneRouter {
     health.hp = 1;                 // 开局只剩 1 点血，靠吃东西回血
     this.hungerWasOn = hunger.enabled;
     hunger.enabled = false;        // 比赛里不消耗饥饿，免得饿死
-    hud.refreshHotbar(inv, this.ctx.saveSlot());
+    hud.refreshHotbar(inv, this.ctx.hotbarSlot());
     hud.showMessage(kind === 'snow'
       ? '冰天雪地挑战开始！撑满 120 秒就赢，死了报名费不退'
       : '星空的世界挑战开始！掉下去会被拉回台面，撑满 120 秒就赢', 4);
@@ -357,7 +358,7 @@ export class SceneRouter {
       : result === 'lose' ? '挑战失败：报名费不退，背包原样还给你' : '放弃挑战：报名费不退，背包原样还给你';
     this.enterHall();            // 比赛场地不留人，直接送回大厅
     this.ctx.hud()?.showMessage(text, 4);
-    this.ctx.hud()?.refreshHotbar(this.ctx.inventory()!, this.ctx.saveSlot());
+    this.ctx.hud()?.refreshHotbar(this.ctx.inventory()!, this.ctx.hotbarSlot());
   }
 
   /** 队首点击「随机去陌生岛屿」：查岛币 ≥ 5，不够提示并重排队尾，够则扣岛币并发 hall.random */

@@ -67,7 +67,7 @@ export function tickWild(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[]): bo
       if (inRow.length && p.t >= (boosted ? beanInt : sim.atkInterval(1.5))) {
         p.t = 0;
         const z = inRow.sort((a, b) => a.x - b.x)[0];
-        sim.projs.push({ kind: 'knife', row: p.row, x: p.col, vx: 0, tx: z.x, dmg: 1.25 });
+        sim.projs.push({ kind: 'knife', launchCol: p.col, persimmon: true, row: p.row, x: p.col, vx: 0, tx: z.x, dmg: 1.25 });
       }
       return true;
     }

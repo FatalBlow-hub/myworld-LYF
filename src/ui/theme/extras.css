@@ -1,0 +1,311 @@
+/* —— 电脑「躲避 TNT」小游戏：全屏黑底 + 中间一块画布 + 手机左右键 —— */
+.tnt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+.tnt-overlay canvas {
+  max-width: 96vw;
+  max-height: 92vh;
+  image-rendering: pixelated;
+  border-radius: 6px;
+}
+.tnt-move {
+  position: absolute;
+  bottom: 24px;
+  width: 72px;
+  height: 72px;
+  font-size: 34px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 14px;
+  display: none; /* PC 版藏起来，手机版显示 */
+}
+.is-mobile .tnt-move {
+  display: block;
+}
+.tnt-jump {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 72px;
+  height: 72px;
+  font-size: 30px;
+  background: rgba(58, 138, 232, 0.35);
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 14px;
+}
+
+.swatch-name {
+  font-size: 15px;
+  color: #fff;
+  text-shadow:
+    1px 1px 2px #000,
+    -1px -1px 2px #000;
+  pointer-events: none;
+}
+.uncraft-badge {
+  position: absolute;
+  left: 1px;
+  top: 0;
+  font-size: 14px;
+  color: #ffe08a;
+  text-shadow: 1px 1px 1px #000;
+  pointer-events: none;
+  z-index: 2;
+}
+.furnace-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 22px;
+}
+.flame-bar {
+  width: 12px;
+  height: 44px;
+  background: #666;
+  border: 1px solid #444;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.flame-bar > div {
+  width: 100%;
+  height: 0%;
+  background: #ff8c42;
+}
+
+/* —— DIY 手册：飘出来的白纸 + 制作方法收集册 —— */
+.paper {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 300px;
+  min-height: 380px;
+  padding: 28px 24px;
+  background: #f7f5ee;
+  color: #1a1a1a;
+  box-shadow:
+    0 10px 40px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.paper::after {
+  /* 中间一道折痕，像被折过的纸 */
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px solid rgba(0, 0, 0, 0.12);
+}
+.paper-head {
+  font-size: 20px;
+  font-weight: bold;
+  text-align: center;
+}
+.paper-body {
+  font-size: 15px;
+  line-height: 1.9;
+}
+.paper-foot {
+  margin-top: auto;
+  font-size: 11px;
+  color: #888;
+  text-align: center;
+}
+.book-window {
+  width: 560px;
+  max-width: 94vw;
+}
+.book-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.book-tab {
+  padding: 5px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  background: #d8d8d8;
+  color: #333;
+  border: 2px solid #999;
+  border-radius: 4px;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.15); /* 像素按钮底边，按下去有厚度感 */
+}
+.book-tab.on {
+  background: #4a9e5c;
+  color: #fff;
+  border-color: #2e6e3c;
+}
+.book-cards {
+  max-height: 300px;
+  overflow-y: auto;
+  background: #efefef;
+  border: 2px solid #999;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+.book-card {
+  position: relative;
+  background: #f7f5ee;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  padding: 8px 4px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: #1a1a1a;
+  cursor: pointer;
+  min-height: 86px;
+}
+.book-card:hover {
+  border-color: #4a9e5c;
+}
+.book-card.golden {
+  border-color: #c9a227;
+  background: #fdf6e0;
+}
+.book-card.unknown {
+  opacity: 0.45;
+}
+.book-card-icon {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  color: #888;
+}
+.book-card-icon img {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+}
+.book-card-name {
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+  word-break: break-all;
+}
+.book-card-mats {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.book-mat {
+  position: relative;
+  width: 20px;
+  height: 20px;
+}
+.book-mat img {
+  width: 20px;
+  height: 20px;
+  image-rendering: pixelated;
+  display: block;
+}
+.book-mat span {
+  position: absolute;
+  right: -2px;
+  bottom: -3px;
+  font-size: 10px;
+  color: #fff;
+  text-shadow: 1px 1px 0 #000;
+}
+.book-badge {
+  position: absolute;
+  top: 3px;
+}
+.book-badge.fest {
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+.book-badge.ok {
+  right: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #37b34a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.book-detail {
+  min-height: 20px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: #fdf6e0;
+  border: 1px solid #d8c89a;
+  border-radius: 4px;
+  color: #333;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.book-detail:empty {
+  display: none;
+}
+.book-empty {
+  color: #666;
+  font-size: 13px;
+  text-align: center;
+  padding: 20px 4px;
+  grid-column: 1 / -1;
+}
+
+#sleepfade {
+  position: fixed;
+  inset: 0;
+  display: none;
+  background: #000;
+  opacity: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+.touch-only {
+  display: none;
+}
+.is-mobile .touch-only {
+  display: inline;
+}
+.is-mobile .kbd-only {
+  display: none;
+}
+
+/* 画布的显示尺寸和点击坐标沿用旧版。独立覆盖像素游戏的放大样式。 */
+.tnt-overlay.garden-game {
+  background: #112e34 url('./garden-dusk.svg?inline') center / cover no-repeat;
+}
+.garden-game canvas {
+  width: min(400px,96vw,57.5vh);
+  height: auto;
+  aspect-ratio: 5/8;
+  image-rendering: auto;
+  border-radius: 13px;
+  box-shadow: 0 0 0 2px #0d292e, 0 0 0 4px #ffdc87, 0 0 0 7px #483122, 0 15px 55px #081b23bb;
+}

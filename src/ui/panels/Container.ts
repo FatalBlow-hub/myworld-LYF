@@ -1,5 +1,7 @@
+import { SellOrders } from './SellOrders';
 /** 容器面板 — 对着箱子/熔炉按 M 打开；上面是容器格子，下面是自己的背包，鼠标搬东西 */
 
+import { panelTitle } from '../theme/panelTitle';
 import { BLOCKS, ICE_CREAM, RICE_GRAIN, Slots, SNOW } from '../../world/blocks/Block';
 import { SMELT_TIME, STACK_MAX } from '../../config';
 import { FurnaceState } from '../../world/World';
@@ -21,6 +23,7 @@ export class ContainerPanel {
   /** 给 Game 挂 HUD 提示用（机器出货时说一句） */
   onNotice: ((text: string) => void) | null = null;
   /** 收购箱模式：收购格 + 卖了多少钱的回调 + 提示语回调（不收/没凑满时告诉玩家原因）；null = 普通箱子/熔炉模式 */
+  private orders?:SellOrders;
   private sellBox: { slots: Slots; onSell: (coins: number) => void; onNotice?: (text: string) => void } | null = null;
   visible = false;
 
@@ -91,9 +94,11 @@ export class ContainerPanel {
     // 价目表直接贴在收购格上面，不用猜收什么
     const prices = document.createElement('p');
     prices.className = 'inv-sub';
-    Object.assign(prices.style, { fontSize: '12px', lineHeight: '1.6', textAlign: 'left', color: '#666', margin: '0 0 4px' });
+    Object.assign(prices.style, { fontSize: '12px', lineHeight: '1.6', textAlign: 'left', color: 'var(--muted)', margin: '0 0 4px' });
     prices.textContent = `收：${sellListText()}`;
     this.win.appendChild(prices);
+    this.orders = new SellOrders(this.inv, onSell, () => this.refresh());
+    this.win.append(this.orders.row);
     this.win.appendChild(this.buildGrid(slots, 9, 'storage'));
     this.win.appendChild(this.buildGrid(this.inv.storage, 9, 'storage'));
     this.win.appendChild(this.buildGrid(this.inv.hotbar, 9, 'hotbar'));
@@ -157,7 +162,7 @@ export class ContainerPanel {
     const t = document.createElement('p');
     t.className = 'inv-sub';
     t.textContent = title;
-    this.win.appendChild(t);
+    this.win.append(panelTitle(t, 'cube', () => this.close()));
   }
 
   private finishOpen(): void {
@@ -175,7 +180,7 @@ export class ContainerPanel {
   private buildGrid(slots: Slots, cols: number, cls: string): HTMLDivElement {
     const grid = document.createElement('div');
     grid.className = `inv-grid ${cls}`;
-    grid.style.gridTemplateColumns = `repeat(${cols}, 44px)`;
+    grid.style.gridTemplateColumns = `repeat(${cols}, var(--cell))`;
     slots.forEach((_, i) => grid.appendChild(this.makeSlot(slots, i)));
     return grid;
   }
@@ -231,6 +236,7 @@ export class ContainerPanel {
 
   /** 刷新格子 + 熔炉火焰进度条（创造模式不画数量） */
   refresh(): void {
+    if (this.sellBox) this.orders?.update();
     const hide = this.inv.infinite;
     this.slotRefs.forEach(({ el, slots, i }) => renderStack(el, slots[i], this.atlas, hide));
     if (this.heldEl) {

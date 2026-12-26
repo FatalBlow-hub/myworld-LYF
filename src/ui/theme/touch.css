@@ -1,0 +1,472 @@
+/* 还原改版前的按键分组和默认坐标，缩放、抬高和左右手切换仍然可用。 */
+.touch-ui {
+  z-index: 4;
+  --s: var(--touch-scale, 1);
+  --lift: var(--touch-lift, 0px);
+  --safe: env(safe-area-inset-bottom, 0px);
+  --base: calc(var(--safe) + var(--lift));
+  --stick: calc(128px * var(--s));
+  --stick-x: max(20px, env(safe-area-inset-left));
+  --stick-y: calc(120px + var(--base));
+  --edge-x: max(16px, env(safe-area-inset-right));
+  --action-y: calc(130px + var(--base));
+  --extra-x: calc(var(--edge-x) + 84px * var(--s));
+  --small: calc(44px * var(--s));
+  --regular: calc(56px * var(--s));
+  --big: calc(68px * var(--s));
+  --turn-y: calc(16px + var(--base));
+  --turn-x: max(14px, env(safe-area-inset-right));
+  --slots-y: calc(76px + var(--base));
+  --top-x: max(12px, env(safe-area-inset-right));
+  --top-y: max(12px, env(safe-area-inset-top));
+  --top-gap: 10px;
+  --top-size: min(var(--small), calc((100vw - 206px - var(--top-x) - 8 * var(--top-gap)) / 9));
+}
+.lookpad {
+  position: absolute;
+  inset: 0;
+}
+.lookpad,
+.stick,
+.tbtn {
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.stick {
+  position: absolute;
+  bottom: var(--stick-y);
+  left: var(--stick-x);
+  width: var(--stick);
+  height: var(--stick);
+  border: 2px solid;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.stick-knob {
+  width: 43%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.trow,
+.tcol {
+  position: absolute;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.tcol {
+  flex-direction: column;
+  bottom: var(--action-y);
+}
+.tcol-act {
+  right: var(--edge-x);
+}
+.tcol-extra {
+  right: var(--extra-x);
+}
+.trow-turn {
+  right: var(--turn-x);
+  bottom: var(--turn-y);
+  gap: 8px;
+}
+.trow-slots {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: var(--slots-y);
+}
+.trow-top {
+  right: var(--top-x);
+  top: var(--top-y);
+  gap: var(--top-gap);
+}
+.tbtn {
+  width: var(--regular);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 2px solid;
+  border-radius: 50%;
+  font-size: calc(20px * var(--s));
+  padding: 0;
+}
+.tbtn.big {
+  width: var(--big);
+  font-size: calc(24px * var(--s));
+}
+.tbtn.sm {
+  width: var(--small);
+  font-size: calc(15px * var(--s));
+}
+.trow-top .tbtn.sm {
+  width: var(--top-size);
+  font-size: min(15px, calc(var(--top-size) * 0.42));
+}
+.is-mobile #hud-tools {
+  display: none;
+}
+#hud #belt {
+  bottom: max(5px, env(safe-area-inset-bottom));
+}
+#hud #hotbar {
+  gap: 6px;
+  padding: 4px;
+}
+#hud {
+  --slot: min(46px, calc((100vw - 76px) / 9));
+}
+.is-mobile #hud {
+  --slot: min(40px, calc((100vw - 58px) / 9));
+}
+.is-mobile #hud #hotbar {
+  gap: 4px;
+}
+.is-mobile #belt {
+  position: static;
+  transform: none;
+}
+.is-mobile #hotbar {
+  position: absolute;
+  bottom: max(5px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+}
+.is-mobile #held-label {
+  display: none;
+}
+.is-mobile #readouts {
+  top: max(9px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  gap: 4px;
+}
+.is-mobile #stats {
+  width: auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.is-mobile #oxygen {
+  font-size: 13px;
+}
+.is-mobile #hud .valley-map {
+  top: calc(var(--top) + 64px);
+  --m: clamp(70px, 10vmin, 98px);
+}
+.is-mobile #hud .field-catch {
+  top: 36%;
+  right: var(--right);
+}
+@media (orientation: landscape) {
+  .is-mobile #hud {
+    --slot: clamp(
+      23px,
+      min(
+        40px,
+        calc(
+          (
+              100vw - 318px - 230px * max(0, var(--touch-scale, 1) - 1) - 2 *
+                max(env(safe-area-inset-left), env(safe-area-inset-right))
+            ) /
+            9
+        )
+      ),
+      40px
+    );
+  }
+  .is-mobile .touch-ui {
+    --top-size: min(
+      var(--small),
+      calc((100vw - 182px - var(--top-x) - env(safe-area-inset-left) - 8 * var(--top-gap)) / 9)
+    );
+  }
+  .is-mobile #hud .foe-meter {
+    top: calc(var(--top) + 59px);
+  }
+  .is-mobile #hud .field-catch {
+    right: max(19vw, 180px);
+  }
+  .is-mobile :is(#arena-timer, #cs-state) {
+    top: calc(var(--top) + 52px) !important;
+  }
+  .is-mobile body:has(.addict-bar) :is(#arena-timer, #cs-state) {
+    top: calc(var(--top) + 75px) !important;
+  }
+  .is-mobile #hud #message {
+    top: calc(var(--top) + 65px);
+  }
+  .is-mobile #hud:has(.foe-meter:not(:empty)) #message {
+    top: calc(var(--top) + 123px);
+  }
+  .is-mobile .addict-bar {
+    left: 50% !important;
+    right: auto;
+    transform: translateX(-50%) !important;
+    top: calc(58px + env(safe-area-inset-top)) !important;
+    font-size: 11px !important;
+  }
+  .is-mobile body:has(.addict-bar) #hud .foe-meter {
+    top: calc(var(--top) + 72px);
+  }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .touch-ui {
+    --lift: min(var(--touch-lift, 0px), max(0px, calc(100dvh - 352px - var(--safe))));
+    --s: min(var(--touch-scale, 1), 1.15);
+    --stick: calc(108px * var(--s));
+    --stick-x: max(16px, env(safe-area-inset-left));
+    --stick-y: calc(16px + var(--base));
+    --turn-x: max(14px, env(safe-area-inset-right));
+    --edge-x: var(--turn-x);
+    --extra-x: calc(var(--edge-x) + 78px * var(--s));
+    --action-y: calc(var(--turn-y) + var(--small) + 8px);
+    --top-x: max(10px, env(safe-area-inset-right));
+    --top-y: max(8px, env(safe-area-inset-top));
+    --top-gap: 8px;
+    --slots-y: calc(58px + var(--base));
+    --unit-height: max(0px, calc((100dvh - var(--action-y) - var(--top-y) - var(--top-size) - 26px) / 3.43));
+    --regular: min(calc(56px * var(--s)), var(--unit-height));
+    --big: min(calc(68px * var(--s)), calc(var(--unit-height) * 1.214));
+  }
+  .tcol {
+    gap: 8px;
+  }
+  .is-mobile #readouts {
+    font-size: 11px;
+  }
+  .is-mobile #readouts .glass {
+    padding: 3px 6px;
+    max-width: 30vw;
+  }
+  .is-mobile #hud .valley-map {
+    top: calc(var(--top) + 55px);
+    right: calc(var(--right) + 87px);
+    --m: 59px;
+  }
+  .is-mobile #hud .field-catch {
+    top: 39%;
+    right: max(20vw, 164px);
+    max-width: 22vw;
+  }
+  .is-mobile #hud .foe-meter {
+    top: calc(var(--top) + 48px);
+  }
+  .is-mobile #hud:has(.foe-meter:not(:empty)) #message {
+    top: calc(var(--top) + 111px);
+  }
+  .is-mobile #hud #message {
+    top: calc(var(--top) + 51px);
+  }
+  .is-mobile #hud #stats span {
+    width: min(16px, 2.3vw);
+  }
+}
+@media (orientation: portrait) {
+  .touch-ui {
+    --top-gap: clamp(3px, 1vw, 6px);
+    --top-size: min(calc(38px * var(--s)), calc((100vw - 2 * var(--top-x) - 8 * var(--top-gap)) / 9));
+    --stick-y: calc(62px + var(--base));
+    --turn-y: var(--stick-y);
+    --slots-y: var(--stick-y);
+    --regular: min(calc(56px * var(--s)), calc((100vw - 80px) / 5.5));
+    --small: min(calc(44px * var(--s)), calc((100vw - 80px) / 7));
+    --stick: min(calc(104px * var(--s)), calc((100vw - 80px) / 3));
+    --action-y: calc(200px + var(--base));
+  }
+  .trow-slots {
+    left: auto;
+    right: calc(var(--turn-x) + 2 * var(--small) + 16px);
+    transform: none;
+  }
+  .is-mobile #readouts {
+    top: calc(var(--top) + 55px);
+  }
+  .is-mobile #hud .valley-map {
+    top: calc(var(--top) + 94px);
+  }
+  .is-mobile #hud .foe-meter {
+    top: max(29%, 228px);
+  }
+  .is-mobile #hud #message {
+    top: 36%;
+  }
+}
+[data-southpaw] .touch-ui .stick {
+  left: auto;
+  right: var(--stick-x);
+}
+[data-southpaw] .touch-ui .tcol-act {
+  right: auto;
+  left: var(--edge-x);
+}
+[data-southpaw] .touch-ui .tcol-extra {
+  right: auto;
+  left: var(--extra-x);
+}
+[data-southpaw] .touch-ui .trow-turn {
+  right: auto;
+  left: var(--turn-x);
+}
+@media (orientation: portrait) {
+  [data-southpaw] .touch-ui .trow-slots {
+    right: auto;
+    left: calc(var(--turn-x) + 2 * var(--small) + 16px);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .is-mobile[data-southpaw] #hud #readouts {
+    left: auto;
+    right: var(--right);
+    top: calc(var(--top) + 51px);
+    justify-items: end;
+  }
+  .is-mobile[data-southpaw] #hud .valley-map {
+    right: auto;
+    left: calc(var(--left) + 92px);
+  }
+  .is-mobile[data-southpaw] #hud .field-catch {
+    right: auto;
+    left: max(20vw, 164px);
+  }
+  .is-mobile #hud .tutorial {
+    position: fixed;
+    top: calc(var(--top) + 50px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(290px, calc(100vw - 340px));
+    max-width: none;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 1px 10px;
+    font-size: 12px;
+  }
+  .is-mobile #hud .tutorial button {
+    grid-area: 1/2;
+    min-height: 22px;
+  }
+  .is-mobile #hud .tutorial > div:nth-child(2) {
+    grid-column: 1/-1;
+  }
+  .is-mobile body:has(.addict-bar) #hud .tutorial {
+    top: calc(var(--top) + 72px);
+  }
+  .is-mobile #hud:has(.tutorial) .foe-meter {
+    top: calc(var(--top) + 108px);
+  }
+  .is-mobile body:has(.addict-bar) #hud:has(.tutorial) .foe-meter {
+    top: calc(var(--top) + 130px);
+  }
+  .is-mobile #hud:has(.tutorial) .field-catch {
+    top: max(47%, calc(var(--top) + 169px));
+    max-width: calc(50vw - 178px);
+  }
+  .is-mobile #hud:has(.tutorial) .field-catch > div {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (orientation: portrait) {
+  .is-mobile #hud:has(.tutorial) .foe-meter {
+    top: calc(var(--top) + 116px + clamp(70px, 10vmin, 98px));
+    right: var(--right);
+    left: auto;
+    transform: none;
+    min-width: 126px;
+  }
+  .is-mobile #hud .tutorial {
+    max-width: calc(100vw - 155px);
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 1px 6px;
+    font-size: 12px;
+  }
+  .is-mobile #hud .tutorial button {
+    grid-area: 1/2;
+    min-height: 22px;
+  }
+  .is-mobile #hud .tutorial > div:nth-child(2) {
+    grid-column: 1/-1;
+  }
+}
+@media (orientation: portrait) and (max-height: 720px) {
+  .touch-ui {
+    --action-y: calc(var(--base) + 126px);
+    --big: min(54px, 10dvh);
+    --regular: min(48px, 9dvh);
+    --small: min(38px, 7dvh);
+    --lift: min(var(--touch-lift, 0px), max(0px, calc(100dvh - 615px)));
+  }
+  .tcol {
+    gap: 6px;
+  }
+  .is-mobile #hud .foe-meter {
+    top: max(36%, 218px);
+    left: 35%;
+    min-width: 126px;
+  }
+  .is-mobile #hud .field-catch {
+    top: max(43%, 260px);
+    left: 10px;
+    right: auto;
+    max-width: 42vw;
+  }
+  .is-mobile[data-southpaw] #hud .field-catch {
+    right: 10px;
+    left: auto;
+  }
+  .is-mobile #hud .valley-map {
+    top: calc(var(--top) + 78px);
+    --m: 66px;
+  }
+  .is-mobile #hud .tutorial {
+    max-width: min(230px, calc(100vw - 146px));
+    font-size: 11px;
+    padding: 2px 5px;
+  }
+  .is-mobile #hud .tutorial > div:first-child {
+    gap: 3px;
+  }
+  .is-mobile #hud:has(.tutorial) .foe-meter {
+    top: calc(var(--top) + 164px);
+  }
+  .is-mobile #hud:has(.tutorial) .field-catch {
+    right: 8px;
+    left: auto;
+    top: 216px;
+    max-width: 118px;
+  }
+}
+.touch-options {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--brass);
+  margin-top: 10px;
+  padding: 12px 0;
+}
+.settings-card .touch-options label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 35px;
+}
+.touch-options output {
+  min-width: 3em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.touch-options input[type='range'] {
+  flex: 1;
+  min-width: 65px;
+  accent-color: #eea540;
+}
+.touch-options button {
+  justify-self: start;
+  background: var(--control);
+  color: var(--paper);
+  padding: 6px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+}

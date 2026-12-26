@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1440 840" preserveAspectRatio="xMidYMid slice">
+ <defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+   <stop stop-color="#0d2034"/><stop offset=".49" stop-color="#27767a"/><stop offset=".66" stop-color="#8eaf85"/><stop offset=".86" stop-color="#315758"/>
+  </linearGradient>
+  <radialGradient id="a"><stop stop-color="#fff1a7"/><stop offset=".25" stop-color="#ffcd6a" stop-opacity=".4"/><stop offset="1" stop-color="#ffd568" stop-opacity="0"/></radialGradient>
+  <path id="pine" d="M0 0l-6 -31h-29l18 -25h-13l18 -24h-10l14 -22h-7l15 -32 15 32h-7l14 22h-10l18 24h-13l18 25h-29z"/>
+  <g id="woods"><use xlink:href="#pine" x="15"/><use xlink:href="#pine" x="65" y="-40"/><use xlink:href="#pine" x="104"/><use xlink:href="#pine" x="164" y="20"/></g>
+  <g id="motes">
+   <circle r="14" fill="url(#a)"/><circle r="2" fill="#ffed98"/>
+   <circle cx="78" cy="-40" r="7" fill="url(#a)"/>
+   <circle cx="156" cy="25" r="1.5" fill="#ffefad"/>
+   <circle cx="193" cy="-119" r="10" fill="url(#a)"/>
+  </g>
+  <g id="lights"><use xlink:href="#motes"/><use xlink:href="#motes" x="142" y="-180"/><use xlink:href="#motes" x="211" y="132"/></g>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h1440v840H0z"/>
+ <circle cx="1126" cy="237" r="162" fill="url(#a)" opacity=".5"/>
+ <path fill="#ffe8a7" d="M1156 254a42 42 0 0 1-56 -55 39 39 0 1 0 56 55"/>
+ <g fill="#245157">
+  <path d="M0 440Q170 373 282 505Q448 389 669 570L914 450Q1030 397 1172 480Q1300 364 1440 389V840H0Z"/>
+  <use xlink:href="#woods" x="95" y="453"/><use xlink:href="#woods" x="1195" y="474"/>
+ </g>
+ <g fill="#133e40">
+  <path d="M0 410Q462 584 678 584T1440 441V840H0Z"/>
+  <use xlink:href="#woods" x="10" y="471"/><use xlink:href="#woods" x="319" y="564"/><use xlink:href="#woods" x="1115" y="576"/><use xlink:href="#woods" x="1323" y="510"/>
+ </g>
+ <path fill="#0b2c33" d="M0 0H320Q261 87 174 81Q173 130 69 169L124 540Q414 624 700 659Q1083 647 1361 546L1400 229Q1322 172 1327 105Q1221 94 1172 0H1440V840H0Z"/>
+ <g fill="#081e29">
+  <use xlink:href="#woods" transform="translate(20 757) scale(2.2)"/><use xlink:href="#woods" transform="translate(1118 752) scale(2)"/>
+  <path d="M0 612Q640 870 1440 640V840H0Z"/>
+ </g>
+ <use xlink:href="#lights" x="130" y="370"/><use xlink:href="#lights" x="115" y="663"/><use xlink:href="#lights" x="1117" y="460"/><use xlink:href="#motes" x="1072" y="689"/>
+</svg>

@@ -101,6 +101,9 @@ export const EAT_HP: Record<number, FoodEffect> = {
   395: { hunger: 0, hp: 2 },                                     // 速修绷带
   // 茶（2026-12-13 用户定）：+1 饥饿（跟两种花茶一样）；一共 3 秒、每秒回 1 颗心（6 血，每攒够 2 血跳一次 = 整颗心）
   410: { hunger: 1, hp: 0, slowHeal: { seconds: 3, hp: 6, step: 2 } },
+  // 草莓 / 蓝莓（2026-12-26 用户定，籽只有流浪商人卖、自己种）：草莓 +1 颗心，蓝莓 + 半颗心，都 +0.5 饥饿
+  429: { hunger: 0.5, hp: 2 },
+  434: { hunger: 0.5, hp: 1 },
 };
 
 
@@ -165,13 +168,9 @@ export const KNIFE = {
 };
 
 
-/** 四季节日玩法：菖蒲香囊光环、冬季珠子掉率、菖蒲叶生成概率、旅者解锁价 */
+/** 四季节日玩法：菖蒲香囊救命、冬季珠子掉率、菖蒲叶生成概率、旅者解锁价 */
 export const SEASON_FOOD = {
-  POUCH_RADIUS: 4,     // 菖蒲香囊：自身方圆几格内的怪物
-  POUCH_EVERY: 4,      // 每几秒扣一次血
-  POUCH_DAMAGE: 1,     // 每次扣几点
-  /** 菖蒲香囊耐久（秒，2026-10-29 设定）：戴着每秒磨 1 点，磨完就烂掉 */
-  POUCH_DURABILITY: 1000,
+  POUCH_HEAL: 10,      // 装备中的菖蒲香囊救命时恢复 5 颗心（消耗 1 个）
   /** 菖蒲护盾（2026-10-29 设定）：受击 50% 概率免掉 1 点伤害，每次挡下磨 1 点耐久 */
   SHIELD_CHANCE: 0.5,
   SHIELD_BLOCK: 1,
@@ -184,6 +183,8 @@ export const SEASON_FOOD = {
   UNLOCK_COST: 3,      // 旅者对话里收费解锁的那几本（3 岛币）
   TALK_DIST: 3,        // 站多近能跟旅者说话（格）
   TRAVELER_DAYS: 3,    // 旅者每季只出现头几天（2026-11-01 设定：一季 30 天里只来 3 天）
+  TRAVELER_NEAR: 8,    // 旅者出现在玩家周围几格以外（不贴重生点、不贴脸）
+  TRAVELER_FAR: 12,    // ……到几格以内（流浪商人的那组在 WANDER_TRADER 里）
 };
 
 

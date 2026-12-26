@@ -1,5 +1,7 @@
 /** 送礼物面板 — 访岛同屏时按 C /「给」打开：送岛币（输数字）或送背包里的物品（点一下送 1 个/全送） */
 
+import type { Atlas } from '../../render/textures/Textures';
+import { itemIcon } from '../hud/itemIcon';
 import { BLOCKS } from '../../world/blocks/Block';
 import { Inventory } from '../../player/Inventory';
 
@@ -10,6 +12,7 @@ export interface GiveGift {
 }
 
 export interface GivePanelDeps {
+  atlas: Atlas;
   /** 当前岛币余额（显示用） */
   coins: () => number;
   /** 当前背包（列可送的物品） */
@@ -36,7 +39,7 @@ export class GivePanel {
 
     const win = document.createElement('div');
     win.className = 'inv-window';
-    Object.assign(win.style, { minWidth: '300px', maxWidth: '340px', alignItems: 'stretch', padding: '16px 20px', gap: '8px' });
+    Object.assign(win.style, { minWidth: '300px', width: 'min(92vw, 410px)', alignItems: 'stretch', padding: '16px 20px', gap: '8px' });
     this.el.appendChild(win);
 
     this.titleEl = document.createElement('p');
@@ -123,7 +126,12 @@ export class GivePanel {
       name.className = 'inv-sub';
       name.style.flex = '1';
       name.textContent = `${BLOCKS[id]?.cn ?? `物品${id}`} ×${count}`;
-      row.appendChild(name);
+      row.className = 'trade-row';
+      const picture = document.createElement('img');
+      picture.src = itemIcon(this.d.atlas, id);
+      picture.alt = '';
+      picture.style.imageRendering = 'pixelated';
+      row.append(picture, name);
       row.appendChild(this.makeBtn('送1个', '#4a7c3a', () => { if (this.d.onGive({ itemId: id, count: 1 })) this.refresh(); }));
       if (count > 1) row.appendChild(this.makeBtn('全送', '#b0702a', () => { if (this.d.onGive({ itemId: id, count })) this.refresh(); }));
       this.listEl.appendChild(row);

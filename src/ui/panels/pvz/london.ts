@@ -5,12 +5,13 @@
 
 import {
   COLS, ROWS, plantCn, ZOMBIES, SUNFLOWER_EVERY, SUN_VALUE, BEAN_T,
-  RAIL_COL, TRAIN_EVERY, TRAIN_WARN, TRAIN_SPEED, LPEA_DMG, CACTUS_DMG, CACTUS_EVERY, CACTUS_VX,
+  RAIL_COL, TRAIN_EVERY, TRAIN_WARN, TRAIN_SPEED, LPEA_DMG,
   ESPIKE_DPS_MUL, HYDRO_DMG, VEHICLES,
 } from './data';
+import { electricTarget } from './knockback';
 import type { PvzSim, Plant, Zombie } from './engine';
 
-const LONDON_KINDS = new Set(['lsun', 'lpea', 'tnut', 'cactus', 'sponge', 'epopper', 'espike', 'hydropea']);
+const LONDON_KINDS = new Set(['lsun', 'lpea', 'tnut', 'sponge', 'epopper', 'espike', 'hydropea']);
 
 /** 伦敦植物每帧逻辑；返回 true = 已处理（引擎不用再走通用逻辑） */
 export function tickLondon(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[]): boolean {
@@ -30,16 +31,10 @@ export function tickLondon(sim: PvzSim, p: Plant, dt: number, inRow: Zombie[]): 
       return true;
     case 'tnut': // 铁质坚果：纯防御（大招在 cards.ts 变金甲）
       return true;
-    case 'cactus': // 仙人掌刺滚球：每 10 秒从左往右发射，速度快、1.5 倍伤、命中停 0.2 秒、不推僵尸
-      if (inRow.length && p.t >= CACTUS_EVERY) {
-        p.t = 0;
-        sim.projs.push({ kind: 'roller', row: p.row, x: p.col + 0.4, vx: CACTUS_VX, tx: COLS + 1, dmg: CACTUS_DMG, hits: new Set() });
-      }
-      return true;
     case 'sponge': // 吸水海绵：种下就消失（填平水潭在 plant() 里做）
       return true;
     case 'epopper': // 电能豆射手：电豌豆命中麻痹 0.5 秒，1/3 概率往后击退 0.5 格（命中结算在 combat.ts）
-      if (inRow.length && p.t >= (boosted ? beanInt : sim.atkInterval(1.4))) {
+      if (inRow.some(electricTarget) && p.t >= (boosted ? beanInt : sim.atkInterval(1.4))) {
         p.t = 0;
         sim.projs.push({ kind: 'epea', row: p.row, x: p.col + 0.4, vx: 3.5, tx: COLS + 1, dmg: 1 });
       }

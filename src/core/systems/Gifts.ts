@@ -20,7 +20,7 @@ interface GiftsCtx {
   visitSync: () => VisitSync;
   health: () => Health | null;
   /** 被误伤打死后的重生（Game 侧按场景处理） */
-  onDeath: () => void;
+  onDeath: (from: string) => void;
   saveNow: () => void;
 }
 
@@ -33,7 +33,7 @@ export class GiftsSystem {
     if (!health) return;
     const r = hurtPlayer(health, PVP.DAMAGE);
     if (r.hurt) this.ctx.hud()?.showMessage(`${from} 打了你一下！`, 0.8);
-    if (r.died) { this.ctx.onDeath(); this.ctx.hud()?.showMessage('被打了，回重生点了', 2); }
+    if (r.died) this.ctx.onDeath(from);
   }
 
   /** 收到「visit.give」：对面送的岛币进账、送的物品进背包，随后马上落盘 */

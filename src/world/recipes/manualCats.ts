@@ -21,6 +21,7 @@ import {
   POUCH_CALAMUS, SHIELD_CALAMUS, BEAD_FIREWORK, FISH_ROD, GOLD_FISH_ROD, IRON_FISH_ROD, LEAD_ROPE, WOLF_CLAW,
   COOKING_FOOD_IDS,
   TEA,
+  STRAWBERRY, BLUEBERRY, // 草莓 / 蓝莓（2026-12-26）：能吃的，归食物页
   ARMOR_IDS, // 盔甲（2026-12-19）：穿戴类，归装备页
   SAND_BALL, SNOW_BALL, // 沙球/雪球（2026-12-19）：扔着打的，归装备页
 } from '../blocks/data';
@@ -44,6 +45,7 @@ const FOOD = new Set<number>([
   WINE, PERSIMMON_CAKE, COOKED_MEAT,
   CHUNK_ROLL, HARVEST_PLATTER, XMAS_COOKIE,
   TEA, // 茶（2026-12-13）：能喝的，归到食物页
+  STRAWBERRY, BLUEBERRY, // 草莓 / 蓝莓（2026-12-26）
 ]);
 
 const AUTUMN_MATS = new Set<number>([

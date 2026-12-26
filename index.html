@@ -2,526 +2,69 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>方块世界</title>
-  <style>
-    :root {
-      --hud-text: #ffffff;
-      --hud-shadow: rgba(0, 0, 0, 0.6);
-      --menu-bg: rgba(20, 24, 32, 0.92);
-      --btn-bg: #4a7c3a;
-      --btn-bg-hover: #5c9a49;
-      --slot-border: rgba(255, 255, 255, 0.35);
-      --slot-active: #ffd54a;
-      --heart: #e53935;
-      --oxygen: #4fc3f7;
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
-    /* iOS Safari 地址栏收起后会留白，能用 dvh 就用动态视口高度 */
-    @supports (height: 100dvh) { html, body { height: 100dvh; } }
-    body { font-family: "PingFang SC", "Microsoft YaHei", monospace; touch-action: manipulation; }
-    canvas { display: block; }
-
-    .overlay {
-      position: fixed; inset: 0; display: flex;
-      flex-direction: column; align-items: center; justify-content: center;
-      background: var(--menu-bg); color: var(--hud-text); z-index: 10;
-    }
-    .overlay h1 { font-size: 48px; margin-bottom: 12px; letter-spacing: 6px; }
-    .overlay p { margin-bottom: 32px; opacity: 0.8; }
-    .overlay button {
-      font-size: 22px; padding: 14px 56px; margin: 8px; cursor: pointer;
-      color: var(--hud-text); background: var(--btn-bg);
-      border: 2px solid rgba(255,255,255,0.4); border-radius: 6px;
-    }
-    .overlay button:hover { background: var(--btn-bg-hover); }
-    /* 「重新开档」会覆盖存档：做成不显眼的小按钮，别挨着「继续游戏」让人误触 */
-    .overlay button.danger-btn {
-      font-size: 14px; padding: 7px 20px; margin: 4px;
-      background: transparent; color: #ef5350;
-      border: 1px solid rgba(239,83,80,0.45); border-radius: 6px;
-    }
-    .overlay button.danger-btn:hover { background: rgba(239,83,80,0.15); }
-    .overlay .zombie-toggle { margin-top: 16px; font-size: 15px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
-    .overlay .zombie-toggle input { width: 18px; height: 18px; cursor: pointer; }
-    .overlay .hint { margin-top: 28px; font-size: 14px; opacity: 0.6; line-height: 1.8; text-align: center; }
-
-    /* —— 登录/注册界面 —— */
-    .overlay input[type="text"], .overlay input[type="password"] {
-      font-size: 18px; padding: 10px 14px; margin: 6px; width: 260px;
-      color: var(--hud-text); background: rgba(255,255,255,0.1);
-      border: 2px solid rgba(255,255,255,0.4); border-radius: 6px;
-      font-family: inherit;
-    }
-    .overlay input::placeholder { color: rgba(255,255,255,0.4); }
-    .overlay .account-name { font-size: 20px; margin-bottom: 18px; opacity: 0.9; }
-    /* 家长设置提示（如"家长已关闭创造模式"） */
-    .overlay .account-note { font-size: 13px; margin-bottom: 12px; opacity: 0.65; color: #ffd54a; }
-    .auth-error { color: #ff8a80; font-size: 14px; min-height: 20px; margin-top: 2px; }
-    .auth-link { font-size: 13px; opacity: 0.55; margin-top: 16px; cursor: pointer; text-decoration: underline; }
-    .auth-link:hover { opacity: 0.8; }
-
-    /* —— 登录/注册：双页签 + 密码行（小眼睛）+ 页签提示 —— */
-    .auth-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
-    .auth-tabs button {
-      font-size: 17px; padding: 8px 28px; margin: 0; cursor: pointer;
-      color: var(--hud-text); background: transparent;
-      border: 2px solid rgba(255,255,255,0.35); border-radius: 6px; opacity: 0.6;
-    }
-    .auth-tabs button.on { background: var(--btn-bg); border-color: rgba(255,255,255,0.5); opacity: 1; }
-    .auth-fields { display: flex; flex-direction: column; gap: 2px; }
-    .auth-field { position: relative; display: flex; align-items: center; }
-    .auth-field .eye {
-      position: absolute; right: 12px; font-size: 16px; padding: 4px 6px; margin: 0; cursor: pointer;
-      background: transparent; border: none; opacity: 0.55;
-    }
-    .auth-field .eye:hover { opacity: 1; }
-    .auth-tip { font-size: 13px; opacity: 0.55; margin-top: 14px; }
-
-    /* —— 账号菜单：主操作区（大按钮）+ 退出 + 底部危险区 —— */
-    .menu-main { display: flex; flex-direction: column; gap: 10px; width: min(360px, 86vw); }
-    .overlay .menu-main button { font-size: 20px; padding: 14px 20px; margin: 0; width: 100%; }
-    .overlay.account > button[data-logout] { font-size: 15px; padding: 8px 24px; margin-top: 18px; opacity: 0.6; }
-    .danger-zone { margin-top: 26px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-    .danger-label { font-size: 12px; opacity: 0.4; letter-spacing: 2px; }
-    .danger-row { display: flex; gap: 10px; }
-
-    /* —— 页面内确认弹窗（重新开档 / 删存档，替代浏览器原生 confirm） —— */
-    .confirm-mask {
-      position: absolute; inset: 0; z-index: 5;
-      display: flex; align-items: center; justify-content: center;
-      background: rgba(0,0,0,0.55);
-    }
-    .confirm-box {
-      width: min(400px, 88vw); padding: 22px 24px; text-align: center;
-      background: var(--menu-bg); border: 2px solid rgba(255,255,255,0.35); border-radius: 8px;
-      box-shadow: 0 10px 40px rgba(0,0,0,0.6);
-    }
-    .overlay .confirm-title { font-size: 20px; margin-bottom: 10px; opacity: 1; }
-    .overlay .confirm-text { font-size: 14px; opacity: 0.75; margin-bottom: 18px; line-height: 1.6; }
-    .confirm-row { display: flex; gap: 12px; justify-content: center; }
-    .overlay .confirm-row button { font-size: 16px; padding: 10px 24px; margin: 0; }
-
-    /* —— 模式选择页：两大卡片，点即进 —— */
-    .mode-cards { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
-    .overlay .mode-card {
-      width: 200px; padding: 20px 16px; margin: 0; cursor: pointer; font-family: inherit;
-      display: flex; flex-direction: column; align-items: center; gap: 8px;
-      color: var(--hud-text); background: rgba(255,255,255,0.08);
-      border: 2px solid rgba(255,255,255,0.4); border-radius: 10px;
-    }
-    .mode-card:hover { background: var(--btn-bg); border-color: rgba(255,255,255,0.6); }
-    .mode-icon { font-size: 40px; line-height: 1; }
-    .mode-name { font-size: 22px; letter-spacing: 2px; }
-    .mode-lines { display: flex; flex-direction: column; gap: 3px; font-size: 13px; opacity: 0.85; line-height: 1.6; }
-    .overlay .mode-cancel { font-size: 14px; padding: 8px 28px; margin-top: 16px; opacity: 0.6; }
-
-    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none; }
-    #crosshair {
-      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      width: 18px; height: 18px;
-    }
-    #crosshair::before, #crosshair::after {
-      content: ""; position: absolute; background: var(--hud-text);
-      box-shadow: 0 0 3px var(--hud-shadow);
-    }
-    #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
-    #crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
-
-    #stats {
-      position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%);
-      display: flex; flex-direction: column; align-items: center; gap: 4px;
-      text-shadow: 1px 1px 2px var(--hud-shadow);
-    }
-    #hearts { font-size: 22px; color: var(--heart); letter-spacing: 2px; }
-    #oxygen { font-size: 18px; color: var(--oxygen); letter-spacing: 2px; }
-
-    #hotbar {
-      position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
-      display: flex; gap: 6px;
-    }
-    .slot {
-      width: 52px; height: 52px; border: 2px solid var(--slot-border);
-      border-radius: 4px; background: rgba(0,0,0,0.45);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-    }
-    .slot.active { border-color: var(--slot-active); }
-    /* 快捷栏格子可以点：手机上直接点格子选它，比 ◀▶ 一格格挪快得多。
-       #hud 整体是 pointer-events:none，这里要单独打开才能收到点击 */
-    .slot { pointer-events: auto; cursor: pointer; }
-    .slot { position: relative; width: 46px; height: 46px; }
-    .slot img.slot-icon { width: 30px; height: 30px; image-rendering: pixelated; }
-    .slot span { font-size: 9px; color: var(--hud-text); text-shadow: 1px 1px 1px var(--hud-shadow); }
-    .slot .count {
-      position: absolute; right: 2px; bottom: 0; font-size: 12px;
-      color: var(--hud-text); text-shadow: 1px 1px 2px var(--hud-shadow);
-    }
-
-    #minebar {
-      position: absolute; left: 50%; top: calc(50% + 20px); transform: translateX(-50%);
-      width: 84px; height: 7px; background: rgba(0,0,0,0.55);
-      border: 1px solid rgba(255,255,255,0.4); border-radius: 4px; display: none;
-    }
-    #minefill { height: 100%; background: var(--slot-active); border-radius: 3px; }
-
-    /* —— 电脑「躲避 TNT」小游戏：全屏黑底 + 中间一块画布 + 手机左右键 —— */
-    .tnt-overlay {
-      position: fixed; inset: 0; z-index: 12;
-      display: none; align-items: center; justify-content: center;
-      background: #000;
-    }
-    .tnt-overlay canvas {
-      max-width: 96vw; max-height: 92vh; image-rendering: pixelated;
-      border-radius: 6px;
-    }
-    .tnt-move {
-      position: absolute; bottom: 24px;
-      width: 72px; height: 72px; font-size: 34px;
-      background: rgba(255,255,255,.18); color: #fff;
-      border: 2px solid rgba(255,255,255,.5); border-radius: 14px;
-      display: none; /* PC 版藏起来，手机版显示 */
-    }
-    .is-mobile .tnt-move { display: block; }
-    .tnt-jump {
-      position: absolute; bottom: 24px; left: 50%;
-      transform: translateX(-50%);
-      width: 72px; height: 72px; font-size: 30px;
-      background: rgba(58,138,232,.35); color: #fff;
-      border: 2px solid rgba(255,255,255,.5); border-radius: 14px;
-    }
-
-    /* —— 背包面板（MC 灰窗口风格）—— */
-    .inv-overlay {
-      position: fixed; inset: 0; z-index: 10;
-      display: flex; align-items: center; justify-content: center;
-      background: rgba(0,0,0,0.45);
-    }
-    .inv-window {
-      background: #c6c6c6; border: 3px solid #555; border-radius: 6px;
-      padding: 14px; display: flex; flex-direction: column; gap: 10px;
-      box-shadow: 0 8px 30px rgba(0,0,0,0.5);
-    }
-    .inv-top { display: flex; gap: 24px; align-items: flex-start; }
-    .inv-left { display: flex; gap: 8px; align-items: flex-start; }
-    .armor-col { display: flex; flex-direction: column; gap: 3px; }
-    /* 装备栏旁边的 3D 小人：一块小画布（尺寸由 WebGL 渲染器自己设）+ 下面换人按钮 */
-    .avatar-col { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
-    .player-preview { background: #262626; border: 2px solid #555; border-radius: 4px; display: block; }
-    .avatar-swap {
-      font: inherit; font-size: 12px; padding: 4px 6px; cursor: pointer;
-      background: #8b8b8b; color: #fff; border: 2px solid #555; border-radius: 4px;
-    }
-    .avatar-swap:hover { background: #a0a0a0; }
-    .craft-area { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
-    .craft-grid { display: grid; grid-template-columns: repeat(2, 44px); gap: 3px; }
-    .craft-arrow { font-size: 26px; color: #444; }
-    .inv-sub { color: #333; font-size: 14px; margin-bottom: 4px; }
-    .inv-grid { display: grid; gap: 3px; }
-    .inv-grid.creative {
-      max-height: 280px; overflow-y: auto; padding-right: 6px; /* 物品太多时滚动，不然挤出屏幕 */
-    }
-    .inv-grid.storage { border-top: 2px solid #999; padding-top: 8px; }
-    .inv-grid.hotbar { border-top: 2px solid #999; padding-top: 8px; }
-    .slotbox {
-      width: 44px; height: 44px; position: relative; cursor: pointer;
-      background: #8b8b8b; border: 2px solid; border-color: #373737 #ffffff #ffffff #373737;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .slotbox:hover { background: #a5a5a5; }
-    .slotbox.sel { outline: 3px solid #fff; outline-offset: -3px; }
-    .slotbox.dye-swatch:hover { filter: brightness(1.2); }
-    .swatch-name { font-size: 15px; color: #fff; text-shadow: 1px 1px 2px #000, -1px -1px 2px #000; pointer-events: none; }
-    .slotbox img { width: 32px; height: 32px; image-rendering: pixelated; pointer-events: none; }
-    .slotbox .count {
-      position: absolute; right: 2px; bottom: 0; font-size: 13px; color: #fff;
-      text-shadow: 1px 1px 1px #000; pointer-events: none;
-    }
-    .slotbox.result { background: #9e9e9e; }
-    .held-item {
-      position: fixed; z-index: 60; pointer-events: none;
-      width: 36px; height: 36px;
-    }
-    .held-item img { width: 36px; height: 36px; image-rendering: pixelated; }
-    .held-item .count { font-size: 13px; color: #fff; text-shadow: 1px 1px 1px #000; }
-    .inv-hint { color: #555; font-size: 12px; text-align: center; }
-    .split-one {
-      display: block; margin: 6px auto 0; font: inherit; font-size: 14px;
-      padding: 6px 18px; cursor: pointer;
-      background: #8b8b8b; color: #fff; border: 2px solid #555; border-radius: 4px;
-    }
-    .split-one:active { background: #a0a0a0; }
-    .uncraft-badge {
-      position: absolute; left: 1px; top: 0; font-size: 14px; color: #ffe08a;
-      text-shadow: 1px 1px 1px #000; pointer-events: none; z-index: 2;
-    }
-    .furnace-mid { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 22px; }
-    .flame-bar {
-      width: 12px; height: 44px; background: #666; border: 1px solid #444;
-      display: flex; flex-direction: column; justify-content: flex-end;
-    }
-    .flame-bar > div { width: 100%; height: 0%; background: #ff8c42; }
-
-    /* —— DIY 手册：飘出来的白纸 + 制作方法收集册 —— */
-    .paper {
-      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      width: 300px; min-height: 380px; padding: 28px 24px;
-      background: #f7f5ee; color: #1a1a1a;
-      box-shadow: 0 10px 40px rgba(0,0,0,0.6), 0 0 0 1px rgba(0,0,0,0.15);
-      cursor: pointer; z-index: 8;
-      display: flex; flex-direction: column; gap: 18px;
-    }
-    .paper::after { /* 中间一道折痕，像被折过的纸 */
-      content: ""; position: absolute; left: 0; right: 0; top: 50%;
-      border-top: 1px solid rgba(0,0,0,0.12);
-    }
-    .paper-head { font-size: 20px; font-weight: bold; text-align: center; }
-    .paper-body { font-size: 15px; line-height: 1.9; }
-    .paper-foot { margin-top: auto; font-size: 11px; color: #888; text-align: center; }
-    .book-window { width: 560px; max-width: 94vw; }
-    .book-tabs {
-      display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;
-    }
-    .book-tab {
-      padding: 5px 12px; font-size: 13px; font-family: inherit; cursor: pointer;
-      background: #d8d8d8; color: #333; border: 2px solid #999; border-radius: 4px;
-      box-shadow: inset 0 -3px 0 rgba(0,0,0,0.15); /* 像素按钮底边，按下去有厚度感 */
-    }
-    .book-tab.on {
-      background: #4a9e5c; color: #fff; border-color: #2e6e3c;
-    }
-    .book-cards {
-      max-height: 300px; overflow-y: auto;
-      background: #efefef; border: 2px solid #999; padding: 8px;
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px;
-    }
-    .book-card {
-      position: relative; background: #f7f5ee; border: 1px solid #ccc; border-radius: 4px;
-      padding: 8px 4px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px;
-      color: #1a1a1a; cursor: pointer; min-height: 86px;
-    }
-    .book-card:hover { border-color: #4a9e5c; }
-    .book-card.golden { border-color: #c9a227; background: #fdf6e0; }
-    .book-card.unknown { opacity: 0.45; }
-    .book-card-icon { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 26px; color: #888; }
-    .book-card-icon img { width: 40px; height: 40px; image-rendering: pixelated; }
-    .book-card-name { font-size: 12px; line-height: 1.3; text-align: center; word-break: break-all; }
-    .book-card-mats { display: flex; gap: 2px; flex-wrap: wrap; justify-content: center; }
-    .book-mat { position: relative; width: 20px; height: 20px; }
-    .book-mat img { width: 20px; height: 20px; image-rendering: pixelated; display: block; }
-    .book-mat span {
-      position: absolute; right: -2px; bottom: -3px; font-size: 10px; color: #fff;
-      text-shadow: 1px 1px 0 #000;
-    }
-    .book-badge { position: absolute; top: 3px; }
-    .book-badge.fest { left: 3px; width: 16px; height: 16px; image-rendering: pixelated; }
-    .book-badge.ok {
-      right: 3px; width: 16px; height: 16px; border-radius: 50%;
-      background: #37b34a; color: #fff; font-size: 12px; font-weight: bold;
-      display: flex; align-items: center; justify-content: center; line-height: 1;
-    }
-    .book-detail {
-      min-height: 20px; margin-top: 6px; padding: 6px 8px;
-      background: #fdf6e0; border: 1px solid #d8c89a; border-radius: 4px;
-      color: #333; font-size: 12px; line-height: 1.5;
-    }
-    .book-detail:empty { display: none; }
-    .book-empty { color: #666; font-size: 13px; text-align: center; padding: 20px 4px; grid-column: 1 / -1; }
-
-    #message {
-      position: absolute; left: 50%; top: 30%; transform: translateX(-50%);
-      font-size: 28px; color: var(--hud-text); text-shadow: 2px 2px 4px var(--hud-shadow);
-    }
-    #sleepfade {
-      position: fixed; inset: 0; display: none;
-      background: #000; opacity: 0; z-index: 9; pointer-events: none;
-    }
-    #paused {
-      position: absolute; inset: 0; display: none;
-      flex-direction: column; gap: 24px;
-      align-items: center; justify-content: center;
-      background: rgba(0,0,0,0.5); color: var(--hud-text); font-size: 32px;
-    }
-    #paused button {
-      font-size: 18px; padding: 10px 28px; cursor: pointer; pointer-events: auto;
-      background: var(--btn-bg); color: var(--hud-text); border: none; border-radius: 6px;
-    }
-    #paused button:hover { background: var(--btn-bg-hover); }
-
-    /* —— 触屏控制层：盖在画面上、藏在面板下面（背包面板开着时不挡事） ——
-       z-index 必须低于 #hud(5)：视角板铺满整屏，压在 #hud 之上会把暂停面板的
-       「回到主菜单」按钮挡住、点不到。低于 #hud 后 #hud 是 pointer-events:none，
-       正常游玩触摸照样穿到按钮上，暂停时暂停按钮又能优先拿到点击 */
-    .touch-ui {
-      position: fixed; inset: 0; z-index: 4; pointer-events: none;
-      touch-action: none; user-select: none; -webkit-user-select: none;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .tbtn {
-      pointer-events: auto; touch-action: none;
-      width: 56px; height: 56px; border-radius: 50%;
-      font-size: 20px; font-family: inherit; color: var(--hud-text);
-      background: rgba(20,24,32,0.55); border: 2px solid rgba(255,255,255,0.4);
-      display: flex; align-items: center; justify-content: center;
-    }
-    .tbtn:active { background: rgba(92,154,73,0.75); }
-    .tbtn.big { width: 68px; height: 68px; font-size: 24px; }
-    .tbtn.sm { width: 44px; height: 44px; font-size: 15px; }
-    .tcol { position: absolute; display: flex; flex-direction: column; gap: 10px; align-items: center; }
-    .tcol-act { right: 16px; bottom: 130px; }
-    .tcol-extra { right: 100px; bottom: 130px; }
-    /* 视角板：整屏空白处拖动就转视角。摇杆和按钮排在它后面，自然盖在它上面，
-       所以按按钮不会被视角板吃掉，只有拖空白处才转视角 */
-    .lookpad { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
-    .trow { position: absolute; display: flex; gap: 10px; }
-    .trow-top { top: 12px; right: 12px; }
-    .trow-slots { left: 50%; bottom: 76px; transform: translateX(-50%); }
-    .trow-turn { right: 14px; bottom: 16px; gap: 8px; }
-    .stick {
-      position: absolute; left: 20px; bottom: 120px;
-      width: 128px; height: 128px; border-radius: 50%;
-      background: rgba(20,24,32,0.4); border: 2px solid rgba(255,255,255,0.35);
-      pointer-events: auto; touch-action: none;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .stick-knob {
-      width: 52px; height: 52px; border-radius: 50%;
-      background: rgba(255,255,255,0.35); border: 2px solid rgba(255,255,255,0.5);
-      pointer-events: none;
-    }
-    .rotate-tip { display: none; }
-    /* 竖屏拿手机时提醒横过来，游戏画面宽一些 */
-    @media (orientation: portrait) {
-      /* 提示挪到顶排下面、靠右贴边：原来它跟顶排挤在同一横排上，整条压住「存家厅」 */
-      .rotate-tip {
-        display: block; position: absolute; top: 64px; right: 12px; left: auto; transform: none;
-        font-size: 13px; color: var(--hud-text); opacity: 0.7;
-      }
-      /* 顶排收窄并只占右侧，给左上角的「联机」状态让位（否则右半截压在「书」上） */
-      .trow-top { gap: 6px; }
-      .trow-top .tbtn.sm { width: 38px; height: 38px; font-size: 13px; }
-      /* 摇杆下移到左下角（快捷栏上方那条）：原来在 y526~654，右下角压住「吃」。
-         顺便缩到 104（跟横屏一致）—— 128 的大圈比旁边 44 的键高出一大截，看着不像同一排 */
-      .stick { bottom: 62px; width: 104px; height: 104px; }
-      .stick-knob { width: 44px; height: 44px; }
-      /* 「吃 包」挪到转身键左边、跟它同一条：原来在正中间，被摇杆和「跳」两头夹 */
-      .trow-slots { bottom: 62px; right: 118px; left: auto; transform: none; }
-      .tcol-act, .tcol-extra { bottom: 200px; }
-      .trow-turn { bottom: 62px; }
-      /* 血量/饥饿挪到左上角（顶排下面）：底部中间要留给「◀ 吃 包 ▶」和转身按钮，
-         原来它压在屏幕底部中间，正好和转身按钮撞上 */
-      #stats { left: 12px; top: 62px; bottom: auto; transform: none; align-items: flex-start; }
-    }
-    /* —— 手机版：.is-mobile 由 Platform 按域名/触屏设备打在 <html> 上 —— */
-    .touch-only { display: none; }
-    .is-mobile .touch-only { display: inline; }
-    .is-mobile .kbd-only { display: none; }
-
-    /* 手机上菜单内容比屏幕高时要能滚（safe center 保证溢出时顶部不被裁掉） */
-    .is-mobile .overlay {
-      padding: 12px; overflow-y: auto; align-items: center;
-      justify-content: center; justify-content: safe center;
-    }
-    .is-mobile .overlay > * { flex-shrink: 0; }
-    .is-mobile .overlay h1 { font-size: 30px; margin-bottom: 6px; letter-spacing: 3px; }
-    .is-mobile .overlay p { font-size: 14px; margin-bottom: 14px; }
-    /* 直接子元素才是主按钮；存档行里的按钮交给那行的 flex 排版 */
-    .is-mobile .overlay > button { font-size: 17px; padding: 12px 20px; margin: 5px; width: min(320px, 86vw); }
-    .is-mobile .overlay .saverow { width: min(400px, 90vw); }
-    /* 存档行里的按钮不是 .overlay 的直接子元素，会吃到底部那条 56px 内边距，
-       把「删除」撑到 130px 宽、把「继续账号」挤成好几行 —— 这里单独收回来 */
-    .is-mobile .overlay .saverow button { padding: 12px 14px; font-size: 15px; white-space: nowrap; }
-    .is-mobile .overlay .newgame button { font-size: 15px; padding: 10px 16px; }
-    /* 16px 是关键：再小 iOS 会在聚焦时自动放大页面 */
-    .is-mobile .overlay input[type="text"], .is-mobile .overlay input[type="password"] {
-      width: min(260px, 78vw); font-size: 16px; padding: 12px 14px;
-    }
-    .is-mobile .overlay .hint { font-size: 12px; line-height: 1.6; margin-top: 14px; }
-    /* 新菜单组件（登录页签 / 模式卡片 / 确认弹窗）的手机版收尺寸 */
-    .is-mobile .overlay .auth-tabs { margin-bottom: 10px; }
-    .is-mobile .overlay .auth-tabs button { font-size: 15px; padding: 8px 22px; margin: 0; }
-    .is-mobile .overlay .menu-main { width: min(320px, 86vw); gap: 8px; }
-    .is-mobile .overlay .mode-cards { gap: 10px; }
-    .is-mobile .overlay .mode-card { width: min(150px, 42vw); padding: 14px 10px; gap: 6px; }
-    .is-mobile .overlay .mode-icon { font-size: 28px; }
-    .is-mobile .overlay .mode-name { font-size: 17px; letter-spacing: 1px; }
-    .is-mobile .overlay .mode-lines { font-size: 12px; }
-    .is-mobile .overlay .confirm-box { padding: 16px 14px; }
-    .is-mobile .overlay .confirm-title { font-size: 17px; }
-    .is-mobile .overlay .confirm-text { font-size: 13px; }
-    .is-mobile .overlay .confirm-row button { font-size: 15px; padding: 10px 18px; }
-
-    /* 快捷栏：9 格在小屏上收一点，别顶出屏幕 */
-    .is-mobile #hotbar { gap: 4px; }
-    .is-mobile .slot { width: 40px; height: 40px; }
-    .is-mobile .slot img.slot-icon { width: 26px; height: 26px; }
-    .is-mobile #message { font-size: 20px; top: 26%; }
-
-    /* 背包/箱子：窗口和格子都收一点，装不下就滚动 */
-    .is-mobile .inv-overlay { padding: 8px; overflow: auto; }
-    .is-mobile .inv-window { max-height: 96vh; overflow-y: auto; padding: 8px; gap: 6px; }
-    .is-mobile .inv-top { flex-wrap: wrap; gap: 10px; }
-    .is-mobile .inv-grid { gap: 2px; }
-    .is-mobile .inv-grid.creative { max-height: 30vh; }
-    .is-mobile .slotbox { width: 40px; height: 40px; }
-    .is-mobile .slotbox img { width: 28px; height: 28px; }
-    .is-mobile .craft-grid { grid-template-columns: repeat(2, 40px); }
-    .is-mobile .paper { width: min(300px, 88vw); min-height: 0; max-height: 88vh; overflow-y: auto; padding: 18px 16px; }
-    .is-mobile .book-window { width: min(420px, 94vw); }
-    .is-mobile .book-cards { max-height: 46vh; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); }
-
-    .is-mobile #paused { font-size: 22px; gap: 14px; }
-    .is-mobile #paused button { font-size: 16px; padding: 14px 24px; }
-
-    /* —— 横屏手机（真正的游玩方向）：视口只有 ~390px 高 ——
-       基础那套偏移量是按高视口定的（bottom:120~130px），横屏下会把摇杆顶到屏幕正中、
-       把右侧按钮列顶到顶边和顶部小按钮叠在一起。这里全部贴边收拢 */
-    @media (orientation: landscape) and (max-height: 560px) {
-      /* 摇杆回左下角，尺寸略收 */
-      .is-mobile .stick { left: 16px; bottom: 16px; width: 108px; height: 108px; }
-      .is-mobile .stick-knob { width: 46px; height: 46px; }
-      /* 右侧两列从底部往上排：4 个按钮最高也就到 y≈126，够不着顶部小按钮（y≤52） */
-      /* 右侧两列整体上抬 52px（转身按钮 44 + 间距 8），把右下角让给 ↺↻ 转身 */
-      .is-mobile .tcol-act { right: 14px; bottom: 68px; gap: 8px; }
-      .is-mobile .tcol-extra { right: 92px; bottom: 68px; gap: 8px; }
-      .is-mobile .trow-top { top: 8px; right: 10px; gap: 8px; }
-      /* 「◀ 吃 包 ▶」贴着快捷栏上沿（快捷栏 40px + 底距 12px = 52px） */
-      .is-mobile .trow-slots { bottom: 58px; }
-      /* 血量/氧气/饥饿挪到左上角（「联机」状态下面）—— 原来和「◀ 吃 包 ▶」overlap */
-      .is-mobile #stats { left: 12px; top: 42px; bottom: auto; transform: none; align-items: flex-start; }
-      /* 菜单也压一压：横屏只有 390px 高，照竖屏那样排会撑出 90 多像素的滚动条 */
-      .is-mobile .overlay { padding: 8px; }
-      .is-mobile .overlay h1 { font-size: 24px; margin-bottom: 2px; letter-spacing: 2px; }
-      .is-mobile .overlay p { font-size: 13px; margin-bottom: 8px; }
-      .is-mobile .overlay .saverow { width: min(460px, 92vw); }
-      .is-mobile .overlay .saverow button { margin: 2px 0; padding: 9px 14px; }
-      .is-mobile .overlay .zombie-toggle { margin-top: 8px; font-size: 14px; }
-      /* 说明文字分两栏，高度直接砍半；每行是一块，不许从中间劈到下一栏 */
-      .is-mobile .overlay .hint {
-        font-size: 11px; line-height: 1.5; margin-top: 8px;
-        column-count: 2; column-gap: 20px; text-align: left;
-      }
-      .is-mobile .overlay .hint > div { break-inside: avoid; }
-    }
-  </style>
+  <link rel="stylesheet" href="/src/ui/theme/base.css" />
+  <link rel="stylesheet" href="/src/ui/theme/home.css" />
+  <link rel="stylesheet" href="/src/ui/theme/extras.css" />
+  <link rel="stylesheet" href="/src/ui/theme/entry.css" />
+  <link rel="stylesheet" href="/src/ui/theme/hud.css" />
+  <link rel="stylesheet" href="/src/ui/theme/touch.css" />
+  <link rel="stylesheet" href="/src/ui/theme/panels.css" />
+  <link rel="stylesheet" href="/src/ui/theme/inventory.css" />
+  <link rel="stylesheet" href="/src/ui/theme/starlit.css" />
+  <link rel="stylesheet" href="/src/ui/theme/satchel.css" />
+  <link rel="stylesheet" href="/src/ui/theme/valley.css" />
 </head>
 <body>
-  <div id="hud">
+  <div id="hud" style="display:none">
     <div id="crosshair"></div>
-    <div id="stats">
-      <div id="oxygen"></div>
-      <div id="hearts"></div>
-    </div>
     <div id="minebar"><div id="minefill"></div></div>
-    <div id="hotbar"></div>
-    <div id="message"></div>
-    <div id="paused">
-      <div>已暂停，<span class="kbd-only">按 ESC 继续</span><span class="touch-only">按右上「停」继续</span></div>
-      <button id="settingsbtn">设置<span class="kbd-only">（含自定义按键） · 按 B</span></button>
-      <button id="quitbtn">回到主菜单（自动存档）<span class="kbd-only"> · 按 Q</span></button>
-      <button id="logoutbtn" style="opacity:.65;font-size:15px;padding:8px 24px">退出登录</button>
+    <div id="readouts">
+      <div class="glass"><i id="season" data-i="sun"></i><span id="game-date"></span></div>
+      <div class="glass balance"><i data-i="coin"></i><span id="coins"></span><span id="net-status"></span></div>
+      <div class="glass" id="visit-owner"></div>
+      <div class="glass" id="hall-queue" style="display:none"></div>
+    </div>
+    <div id="hud-tools" class="tools">
+      <button class="block square" data-hud="inventory" aria-label="背包"><i data-i="bag"></i></button>
+      <button class="block square" data-hud="book" aria-label="制作手册"><i data-i="book"></i></button>
+      <button class="block square" data-hud="pause" aria-label="暂停"><i data-i="pause"></i></button>
+    </div>
+    <div id="message" class="glass" role="status"></div>
+    <div id="belt">
+      <div id="oxygen"></div>
+      <div id="held-label" class="glass"></div>
+      <div id="stats"><div id="hearts"></div><div id="hunger"></div></div>
+      <div id="hotbar" aria-label="快捷栏"></div>
+    </div>
+    <div class="glass kbd-only" id="key-hint"><kbd data-key="inventory"></kbd>背包 <kbd data-key="book"></kbd>手册 <kbd data-key="pause"></kbd>暂停</div>
+    <div id="paused" style="display:none">
+      <section class="sky-card" role="dialog" aria-label="暂停菜单">
+        <div class="sky-title"><i data-i="pause"></i><h2>游戏暂停</h2>
+          <button class="sky-close" data-hud="pause" aria-label="继续游戏"><i data-i="close"></i></button>
+        </div>
+        <div class="sky-body">
+          <button class="block green" data-hud="pause"><i data-i="play"></i>继续游戏</button>
+          <div class="pause-grid">
+            <button data-hud="save">保存进度</button>
+            <button data-hud="respawn">回家</button>
+            <button data-hud="toggleView">切换视角</button>
+            <button data-hud="hall">大厅 / 岛屿</button>
+            <button data-hud="chat">聊天</button>
+            <button data-hud="give">赠送物品</button>
+            <button data-hud="mail">我的信箱</button>
+            <button data-hud="board">留言板</button>
+            <button data-hud="toggleHunger">饥饿开关</button>
+          </div>
+          <button class="block" id="settingsbtn"><i data-i="gear"></i>设置<span class="kbd-only"></span></button>
+          <button class="block" id="quitbtn">保存并回到主菜单<span class="kbd-only"></span></button>
+          <button id="logoutbtn">退出登录</button>
+        </div>
+      </section>
     </div>
   </div>
+  <div id="panel-notice" class="glass" role="status"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
