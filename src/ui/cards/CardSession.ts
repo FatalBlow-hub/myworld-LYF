@@ -57,8 +57,9 @@ export class CardSession {
   ) {}
 
   private updateWallet(wallet: CardWallet) {
+    if ((wallet.walletRev ?? 0) < (this.wallet.walletRev ?? 0)) return;
     this.wallet = wallet;
-    if (this.account && wallet.cardSaleId > 0) this.onWallet?.(wallet);
+    if (this.account && !this.closed) this.onWallet?.(wallet);
   }
 
   async start() {
@@ -157,7 +158,7 @@ export class CardSession {
       if (reply.state) localStorage.setItem(CARD_STORAGE, JSON.stringify(session));
     }
     if (!reply.state || reply.credited === undefined) throw new Error(reply.error || '请重新打开卡册');
-    if (reply.wallet && reply.wallet.cardSaleId !== this.wallet.cardSaleId) this.updateWallet(reply.wallet);
+    if (reply.wallet) this.updateWallet(reply.wallet);
     // 较早发出的进度响应可能晚于抽卡结果返回。
     if (reply.state.rev >= this.state.rev && reply.credited >= this.credited) {
       this.state = reply.state;

@@ -13,6 +13,8 @@
  *   GET  /api/admin/coins?name=&limit=20       岛币变化审计（控制台曲线）
  */
 
+import { attachWalletSync } from './walletSync.mjs';
+
 const COIN_SPIKE_LIMIT = 500; // 单次存档上涨超过这么多视为异常：保留权威值、记日志
 const COIN_MAX = 1_000_000;   // 岛币上限，防止存档里塞个天文数字
 
@@ -31,6 +33,7 @@ function today() {
 /** 组装游戏状态能力（deps 由 index.mjs 注入，与 addict.mjs 同一模式） */
 export function attachGameState(deps) {
   const { db, currentUser, send, sendErr, readBody, limited, API_LIMIT } = deps;
+  const sync = attachWalletSync(db);
 
   const q = {
     stateByUser: db.prepare('SELECT * FROM game_state WHERE user_id = ?'),
@@ -56,8 +59,9 @@ export function attachGameState(deps) {
     const coins = Number.isFinite(old?.coins) ? roundCoins(Math.max(0, Math.min(old.coins, COIN_MAX))) : 0;
     return { coins, ever_creative: old?.everCreative ? 1 : 0, creative_blocked: 0, zombie_forced: null };
   }
-  function cardWallet(userId) {
-    return { coins: walletState(userId).coins, cardSaleId: saleId(userId) };
+  function cardWallet(userId, source) {
+    return { coins: walletState(userId).coins, cardSaleId: saleId(userId),
+      walletRev: sync.revision(userId), receipt: sync.receipt(userId, source) };
   }
 
   // 只在卡册的同一个 SQLite 事务中调用，金额由服务器根据卡表计算。
@@ -70,15 +74,14 @@ export function attachGameState(deps) {
     const now = Math.floor(Date.now() / 1000);
     q.upsert.run(userId, coins, st.ever_creative, st.creative_blocked, st.zombie_forced, now);
     const row = q.log.run(userId, today(), before, coins, cents / 100, 'card-sale', now);
-    return { coins, cardSaleId: Number(row.lastInsertRowid) };
+    return { coins, cardSaleId: Number(row.lastInsertRowid), walletRev: Number(row.lastInsertRowid) };
   }
 
   /** 对外可见的状态（没有权威行时按默认值给） */
   function publicState(userId) {
     const st = q.stateByUser.get(userId);
     return {
-      coins: st ? st.coins : 0,
-      cardSaleId: saleId(userId),
+      ...cardWallet(userId),
       everCreative: st ? st.ever_creative === 1 : false,
       creativeBlocked: st ? st.creative_blocked === 1 : false,
       // null = 家长不干预（用存档自己的值）
@@ -96,10 +99,12 @@ export function attachGameState(deps) {
 
   /** 存档写回时调用：采信或拦截上报值，并把权威值写回存档对象（改不了本地存档了）
    *  @returns {{ coins: number, everCreative: boolean }} 权威值 */
-  function syncFromSave(userId, save) {
+  function syncFromSave(userId, save, change) {
     const now = Math.floor(Date.now() / 1000);
-    const st = q.stateByUser.get(userId);
-    const raw = typeof save.coins === 'number' && Number.isFinite(save.coins) ? save.coins : 0;
+    const st = change ? walletState(userId) : q.stateByUser.get(userId);
+    const cents = change ? sync.takeChange(userId, change) : 0;
+    const raw = change ? (Math.round(st.coins * 100) + cents) / 100
+      : typeof save.coins === 'number' && Number.isFinite(save.coins) ? save.coins : 0;
     const reported = roundCoins(Math.max(0, Math.min(raw, COIN_MAX)));
     const everReported = !!save.everCreative;
 
@@ -116,10 +121,9 @@ export function attachGameState(deps) {
     const delta = roundCoins(reported - st.coins);
     let coins = st.coins;
     let reason = 'save-sync';
-    if (latest && save.cardSaleId !== latest) {
+    if (!change && latest && save.cardSaleId !== latest) {
       reason = 'stale-card-sale';
-      save.cardSaleId = latest;
-    } else if (delta > COIN_SPIKE_LIMIT) {
+    } else if (delta > COIN_SPIKE_LIMIT || cents > COIN_SPIKE_LIMIT * 100) {
       reason = 'rejected-spike'; // 涨太猛：不采信，保留权威值
     } else {
       coins = reported;          // 正常涨跌（包括花钱下降）照收
@@ -131,6 +135,7 @@ export function attachGameState(deps) {
     }
     // 存档里也写权威值：下次读档就绕开本地改动
     save.coins = coins;
+    save.cardSaleId = latest;
     save.everCreative = ever === 1;
     return { coins, everCreative: ever === 1 };
   }
@@ -139,20 +144,21 @@ export function attachGameState(deps) {
   function applyToSave(userId, save) {
     const st = q.stateByUser.get(userId);
     if (!st) return save;
-    save.coins = st.coins;
-    save.cardSaleId = saleId(userId);
+    Object.assign(save, cardWallet(userId));
     save.everCreative = st.ever_creative === 1;
     if (st.creative_blocked === 1) save.mode = 'survival'; // 家长禁用创造：强制生存
     // 2026-12-18 起默认始终有怪物：不再用 zombie_forced 覆盖存档（旧字段保留在库里不再生效）
     return save;
   }
 
-  /** GET /api/game/config：游戏启动时拉一次，把家长设置应用到开局 */
+  /** GET /api/game/config：开局读取家长配置，交易通知和断线重连时带上本页面的流水来源补读余额。 */
   async function handleConfig(req, res, ip) {
     if (limited(ip, 'api', API_LIMIT)) return sendErr(res, 429, '请求太频繁啦');
     const u = currentUser(req);
     if (!u) return sendErr(res, 401, 'not logged in'); // 没登录 → 前端本地模式，安静跳过
-    return send(res, 200, publicState(u.id));
+    const source = new URL(req.url, 'http://localhost').searchParams.get('source');
+    return send(res, 200, { ...publicState(u.id), account: u.name, receipt: sync.receipt(u.id, source) },
+      { 'cache-control': 'no-store' });
   }
 
   /* ---------------- 控制台接口（家长） ---------------- */
@@ -199,6 +205,7 @@ export function attachGameState(deps) {
       const coins = roundCoins(Math.max(0, Math.min((st ? st.coins : 0) + delta, COIN_MAX)));
       q.upsert.run(u.id, coins, st ? st.ever_creative : 0, st ? st.creative_blocked : 0, st ? st.zombie_forced : null, now);
       q.log.run(u.id, today(), coins, coins, delta, delta > 0 ? 'admin-grant' : 'admin-deduct', now);
+      deps.walletChanged?.(u.id);
       console.log(`[控制台] ${u.name} ${delta > 0 ? '发放' : '扣除'} 岛币 ${Math.abs(delta)}，余额 ${coins}`);
       return send(res, 200, publicState(u.id));
     }
@@ -218,5 +225,6 @@ export function attachGameState(deps) {
     return sendErr(res, 404, 'unknown');
   }
 
-  return { syncFromSave, applyToSave, handleConfig, handleAdmin, publicState, cardWallet, creditCardSale };
+  return { syncFromSave, applyToSave, handleConfig, handleAdmin, publicState, cardWallet, creditCardSale,
+    walletRevision: sync.revision };
 }

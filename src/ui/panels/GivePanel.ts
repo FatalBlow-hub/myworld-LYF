@@ -98,10 +98,14 @@ export class GivePanel {
     this.el.style.display = 'none';
   }
 
+  refreshCoins(): void {
+    this.coinsLabelEl.textContent = `岛币（有 ${this.d.coins()}）`;
+  }
+
   /** 刷新岛币余额和物品列表（送完一次后数量会变） */
   private refresh(): void {
     this.titleEl.textContent = `送礼物给 ${this.d.peerName() ?? '对方'}`;
-    this.coinsLabelEl.textContent = `岛币（有 ${this.d.coins()}）`;
+    this.refreshCoins();
     this.listEl.textContent = '';
     const inv = this.d.inventory();
     const seen = new Map<number, number>(); // 同种物品合并计数，列表别拉太长

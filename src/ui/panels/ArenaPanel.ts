@@ -83,6 +83,10 @@ export class ArenaPanel {
     this.render();
   }
 
+  refreshCoins(): void {
+    if (this.visible) this.render();
+  }
+
   private render(): void {
     this.win.innerHTML = '';
     const season = this.season();

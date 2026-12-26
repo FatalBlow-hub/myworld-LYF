@@ -96,6 +96,11 @@ export class TravelerSystem {
     }
   }
 
+  /** 余额变化时更新已打开的解锁按钮。 */
+  refreshWallet(): void {
+    if (this.panel?.visible) this.talkToTraveler();
+  }
+
   /** 跟旅者说话：按当季列出可解锁的配方 */
   private talkToTraveler(): void {
     const season = this.traveler?.season;

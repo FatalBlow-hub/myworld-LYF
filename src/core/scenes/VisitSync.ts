@@ -10,7 +10,9 @@
  */
 
 import * as THREE from 'three';
+import { PLAYER } from '../../config';
 import { CharacterKind, CharacterModel, createCharacter, isCharacterKind } from '../../entities/creatures/Character';
+import { inPlayerMeleeHeight } from '../../entities/mobs/attackRange';
 import { World } from '../../world/World';
 import { PlayerBody } from '../../player/motion/Physics';
 import { NetClient } from '../../net/Client';
@@ -63,10 +65,11 @@ export class VisitSync {
     return this.model ? { x: this.model.group.position.x, y: this.model.group.position.y, z: this.model.group.position.z } : null;
   }
 
-  /** 拳头打没打中对面小人：从 (x,y,z) 沿 (dx,dy,dz) 发出的射线，离对方身体中心线的距离在 hitDist 内且没打过头 */
-  hitPeer(x: number, y: number, z: number, dx: number, dy: number, dz: number, hitDist: number): boolean {
+  /** 访岛误伤和打生物共用脚下高差限制，瞄准射线仍从眼睛发出。 */
+  hitPeer(body: PlayerBody, dx: number, dy: number, dz: number, hitDist: number): boolean {
     const p = this.peerPosition();
-    if (!p) return false;
+    if (!p || !inPlayerMeleeHeight(body.y, p.y)) return false;
+    const x = body.x, y = body.y + PLAYER.EYE, z = body.z;
     // 对方身体中心在脚底上方约半人高；中心线偏离拳头射线不超过 hitDist 就算命中
     const cx = p.x, cy = p.y + 0.9, cz = p.z;
     const vx = cx - x, vy = cy - y, vz = cz - z;

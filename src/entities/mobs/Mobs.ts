@@ -50,6 +50,8 @@ export class Mobs {
     private onWindThrow: (z: Zombie, px: number, py: number, pz: number) => void = () => {},
     /** 某个产物的做法学会了没有：沙球 / 雪球的做法会了，风怪就改掉普通 DIY 手册（见 wind.ts 的 windLoot） */
     private hasLearned: (out: number) => boolean = () => false,
+    /** 被拴着的怪挨玩家的打后挣脱了绳索（提示归 Game 管） */
+    private onBreakFree: (z: Zombie) => void = () => {},
   ) { this.caveSpawns = new CaveSpawner(world, this.scene); }
 
   /** 新生成的区块可能本来就住着动物：一半概率撒 1~2 只 */
@@ -119,6 +121,7 @@ export class Mobs {
 
     const summoned: Zombie[] = [];
     for (const z of this.zombies) {
+      if (z.brokeFree) { z.brokeFree = false; this.onBreakFree(z); } // 挨打挣脱了绳索，提示一句
       // 春卷/圣诞甜饼的负面豁免期间：星空尸不主动追人（其他怪照常）
       const starCalm = this.calmStars && z.kind === 'star';
       if (z.update(dt, this.world, px, py, pz, !starCalm, field && !z.inChallenge)) this.onPlayerHit(z.damage, z.kind);

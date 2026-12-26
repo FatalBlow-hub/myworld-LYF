@@ -167,6 +167,16 @@ export function attachWs(server, resolveUser, readUserSave, userExists = null, a
     }
   }
 
+  // 只通知同一登录账号的连接。显示名可能带 #2，不能用它或游客自报的名字匹配账号。
+  // 余额不经过广播，客户端收到通知后用当前 Cookie 读取自己的余额和回执。
+  wss.walletChanged = (userId) => {
+    for (const [ws, info] of clients) {
+      if (info.name && info.userId === userId) {
+        try { sendMsg(ws, { t: 'wallet.changed' }); } catch { /* 断线后由客户端在重连时补读 */ }
+      }
+    }
+  };
+
   /** 广播给除 exclude 以外所有已握手的连接 */
   function broadcast(msg, exclude = null) {
     const data = JSON.stringify(msg);
@@ -267,8 +277,11 @@ export function attachWs(server, resolveUser, readUserSave, userExists = null, a
 
   wss.on('connection', (ws, req) => {
     let cookieName = null;
+    let userId = null;
     try {
-      cookieName = resolveUser ? (resolveUser(req)?.name ?? null) : null;
+      const user = resolveUser?.(req);
+      cookieName = user?.name ?? null;
+      userId = user?.id ?? null;
     } catch {
       cookieName = null;
     }
@@ -281,7 +294,7 @@ export function attachWs(server, resolveUser, readUserSave, userExists = null, a
       return;
     }
 
-    const info = { name: null, cookieName, lastSeen: Date.now(), everCreative: false };
+    const info = { name: null, cookieName, userId, lastSeen: Date.now(), everCreative: false };
     clients.set(ws, info);
     console.log(`[ws] 新连接建立 (来自 ${req.socket.remoteAddress ?? '?'})`);
 

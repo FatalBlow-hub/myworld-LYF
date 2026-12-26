@@ -7,6 +7,7 @@ import { Controller } from '../../player/motion/Controller';
 import { Inventory } from '../../player/Inventory';
 import { Hud } from '../../ui/hud/Hud';
 import { Animal } from '../../entities/creatures/Animal';
+import { inPlayerMeleeHeight } from '../../entities/mobs/attackRange';
 import { MobHit, Mobs } from '../../entities/mobs/Mobs';
 import { Zombie } from '../../entities/mobs/Zombie';
 
@@ -36,7 +37,8 @@ export class MobCombat {
     if (this.queued !== mob.mob) this.queued = undefined;
     const weapon = this.inventory.weapon;
     const sword = weapon ? SWORD_OF[weapon.id] : undefined;
-    const inReach = sword?.reach === undefined || mob.dist <= sword.reach;
+    const inReach = inPlayerMeleeHeight(body.y, mob.mob.y)
+      && (sword?.reach === undefined || mob.dist <= sword.reach);
     if (!inReach) this.queued = undefined;
     if (this.controller.take('mine') && this.hitCooldown <= MELEE_BUFFER && inReach) this.queued = mob.mob;
     if (inReach && (this.controller.isDown('mine') || this.queued) && this.hitCooldown <= 1e-9) {
@@ -81,8 +83,12 @@ export class MobCombat {
     if (this.inventory.hotbar[this.slot()]?.id === LEAD_ROPE && this.controller.take('door')) {
       if (mob.mob instanceof Animal) useAnimalRope?.(mob.mob);
       else if (mob.mob instanceof Zombie && !mob.mob.inChallenge) {
-        mob.mob.leashed = !mob.mob.leashed;
-        this.hud.showMessage(mob.mob.leashed ? '拴住了！它会跟着你走' : '解开了牵引绳索');
+        // 正在出「免疫打断」那一下的怪拴不住（2026-12-26 用户定：不然拴一下打一下、再拴一下，怪永远出手不了）
+        if (mob.mob.unstoppable) this.hud.showMessage('它这一下拦不住，绳索拴不住！');
+        else {
+          mob.mob.leashed = !mob.mob.leashed;
+          this.hud.showMessage(mob.mob.leashed ? '拴住了！它会跟着你走' : '解开了牵引绳索');
+        }
       }
       return;
     }

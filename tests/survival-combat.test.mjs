@@ -7,11 +7,12 @@ const { hurtPlayer } = await load('/src/player/stats/damage.ts');
 const { Health } = await load('/src/player/stats/Health.ts');
 const { createBody } = await load('/src/player/motion/Physics.ts');
 const { MobCombat } = await load('/src/core/actions/MobCombat.ts');
+const { VisitSync } = await load('/src/core/scenes/VisitSync.ts');
 const { Survival } = await load('/src/core/actions/Survival.ts');
 const { Zombie } = await load('/src/entities/mobs/Zombie.ts');
-const { inMobAttackRange } = await load('/src/entities/mobs/attackRange.ts');
-const { AIR, DIRT, LAVA, SWORD_SAKURA } = await load('/src/world/blocks/Block.ts');
-const { ANIMAL, HEALTH, SURVIVAL, ZOMBIE } = await load('/src/config/index.ts');
+const { inMobAttackRange, meleeRayBlocked, meleeVisible } = await load('/src/entities/mobs/attackRange.ts');
+const { AIR, DIRT, DOOR_OPEN, GLASS_CONE, LAVA, SWORD_SAKURA } = await load('/src/world/blocks/Block.ts');
+const { ANIMAL, HEALTH, PLAYER, PVP, SURVIVAL, ZOMBIE } = await load('/src/config/index.ts');
 
 function player() {
   const health = new Health('survival');
@@ -202,6 +203,98 @@ test('抬手期间补墙能挡近战，挑战怪保留原来的即时命中', ()
   assert.equal(z.update(0, floor, 1, 0, 0.5, true, false), true);
 });
 
+test('墙洞和矮墙两边共用一套近战遮挡：玩家眼睛看得到怪，怪就挠得到；整面实心墙两边都够不着', () => {
+  const eye = [0.5, PLAYER.EYE, 3.5]; // 玩家站在 (0.5, 0, 3.5)，僵尸站在 (0.5, 0, 0.5)，中间 z=2 那一排是墙
+  const see = (world) => meleeVisible(world, ...eye, 0.5, 0, 0.5, 0.7, 1.8);
+  const row = (pick) => ({ ...floor, getBlock: (_x, y, wz) => (y < 0 ? DIRT : wz === 2 ? pick(y) : AIR) });
+  const slit = row((y) => (y === 1 ? AIR : DIRT)); // 只在眼睛高度留一格洞
+  const low = row((y) => (y === 0 ? DIRT : AIR)); // 一格高的矮墙
+  const door = row((y) => (y === 0 ? DIRT : y === 1 ? DOOR_OPEN : AIR)); // 洞的位置是一扇开着的门
+  const full = row((y) => (y < 3 ? DIRT : AIR)); // 整面墙
+  assert.equal(see(slit), true);
+  assert.equal(see(low), true);
+  assert.equal(see(door), true);
+  assert.equal(see(full), false);
+
+  // 怪物出手也按它。以前是「怪物中心 → 玩家中心」一条线：眼睛高度的洞、矮墙都让它挠不着，玩家却能砍它
+  const strike = (world) => {
+    const z = new Zombie(0.5, 0, 0.5);
+    z.update(0, world, 0.5, 0, 3.5, true, true);
+    const winding = z.windingUp;
+    return [winding, z.update(ZOMBIE.WINDUP, world, 0.5, 0, 3.5, true, true)];
+  };
+  assert.deepEqual(strike(slit), [true, true]);
+  assert.deepEqual(strike(low), [true, true]);
+  assert.deepEqual(strike(door), [true, true]);
+  assert.deepEqual(strike(full), [false, false]);
+
+  // 玩家那一刀沿准星用的是同一种射线，也只看实心方块：朝洞里看、朝矮墙上头看是通的，
+  // 朝墙看、朝洞下面的脚看被挡住；开着的门不是实心，不挡近战
+  const aim = (world, ty) => !meleeRayBlocked(world, ...eye, 0.5 - eye[0], ty - eye[1], 0.5 - eye[2], 1);
+  assert.equal(aim(slit, 1.62), true);
+  assert.equal(aim(slit, 0.18), false);
+  assert.equal(aim(low, 1.62), true);
+  assert.equal(aim(low, 0.18), false);
+  assert.equal(aim(door, 1.62), true);
+  assert.equal(aim(full, 1.62), false);
+});
+
+test('连续被打断两次后，下一次攻击免疫打断；打出一下以后重新数', () => {
+  const z = new Zombie(0.5, 0, 0.5);
+  const tick = (dt) => z.update(dt, floor, 1.5, 0, 0.5, true, true);
+  assert.equal(tick(0), false); // 开始抬手
+  assert.equal(z.windingUp, true);
+  z.hurt(1, 0); // 第 1 下：打断
+  assert.equal(z.windingUp, false);
+  assert.equal(z.unstoppable, false);
+  assert.equal(tick(0), false); // 重新抬手
+  z.hurt(1, 0); // 第 2 下：打断，下一次免疫
+  assert.equal(z.windingUp, false);
+  assert.equal(tick(0), false);
+  assert.equal(z.unstoppable, true); // 这一下免疫打断
+  assert.equal(z.warning, '不可打断');
+  z.hurt(1, 0); // 第 3 下打不断
+  assert.equal(z.windingUp, true);
+  assert.equal(tick(ZOMBIE.WINDUP), true); // 挨了 3 下之后出手
+  assert.equal(z.unstoppable, false);
+  assert.equal(tick(ZOMBIE.ATTACK_EVERY), false); // 冷却完重新抬手：连续打断已经清零
+  assert.equal(z.unstoppable, false);
+  z.hurt(1, 0);
+  assert.equal(z.windingUp, false); // 又能被打断了
+});
+
+test('拴住的怪不出手，挨玩家一下就挣脱并马上抬手；抬手中被拴住算打断，免疫打断那一下拴不住', () => {
+  const z = new Zombie(0.5, 0, 0.5);
+  const tick = (dt) => z.update(dt, floor, 1.5, 0, 0.5, true, true);
+  z.leashed = true;
+  assert.equal(tick(0.1), false); // 拴着：不出手
+  assert.equal(z.windingUp, false);
+  assert.equal(tick(ZOMBIE.WINDUP + 0.1), false);
+  assert.equal(z.windingUp, false);
+  z.hurt(1, 0); // 挨了一下：挣脱
+  assert.equal(z.leashed, false);
+  assert.equal(z.brokeFree, true);
+  assert.equal(tick(0), false);
+  assert.equal(z.windingUp, true); // 挣脱后马上抬手
+  z.leashed = true; // 抬手到一半被拴住：第 1 次打断
+  assert.equal(z.leashed, true);
+  assert.equal(z.windingUp, false);
+  z.hurt(1, 0); // 再挨一下：又挣脱
+  assert.equal(z.leashed, false);
+  assert.equal(tick(0), false);
+  assert.equal(z.windingUp, true);
+  assert.equal(z.unstoppable, false);
+  z.leashed = true; // 第 2 次打断：下一次免疫
+  assert.equal(z.windingUp, false);
+  z.leashed = false; // 主人自己解开
+  assert.equal(tick(0), false);
+  assert.equal(z.unstoppable, true);
+  z.leashed = true; // 免疫的那一下：拴不住
+  assert.equal(z.leashed, false);
+  assert.equal(z.windingUp, true);
+  assert.equal(tick(ZOMBIE.WINDUP), true); // 照样出手
+});
+
 test('重生绕开岩浆、火与无支撑的落点，保留原床坐标并清除控制', () => {
   const { health, body, tick } = player();
   const spawn = { x: 0.5, y: 0, z: 0.5 };
@@ -226,16 +319,16 @@ function melee(weapon) {
   let tap = false;
   const controls = { take: key => key === 'mine' && tap, isDown: () => false };
   const combat = new MobCombat(controls, { weapon, hotbar: [] }, () => 0, {}, {});
-  return (mob, dt, press = false, dist = 1) => {
+  return (mob, dt, press = false, dist = 1, y = 0) => {
     tap = press;
-    combat.update(mob && { mob, dist }, { yaw: 0 }, dt, () => {});
+    combat.update(mob && { mob, dist }, { yaw: 0, y }, dt, () => {});
     return combat.struck;
   };
 }
 
 test('移开准星继续冷却，提前轻点仅对同一目标生效一次', () => {
   const tick = melee();
-  const foe = { hurt() {} };
+  const foe = { y: 0, hurt() {} };
   assert.equal(tick(foe, 0, true), true);
   tick(null, ANIMAL.HIT_COOLDOWN);
   assert.equal(tick(foe, 0, true), true);
@@ -244,17 +337,61 @@ test('移开准星继续冷却，提前轻点仅对同一目标生效一次', ()
   assert.equal(tick(foe, 0.4), false);
   tick(foe, 0, true);
   tick(foe, 0.3, true);
-  assert.equal(tick({ hurt() {} }, 0.1), false);
+  assert.equal(tick({ y: 0, hurt() {} }, 0.1), false);
 });
 
 test('樱花剑超出距离不变成空手攻击，也不消耗下一刀和耐久', () => {
   const sword = { id: SWORD_SAKURA, durability: 8 };
   const tick = melee(sword);
-  const foe = { hurt() {} };
+  const foe = { y: 0, hurt() {} };
   assert.equal(tick(foe, 0, true, 3.5), false);
   assert.equal(sword.durability, 8);
   assert.equal(tick(foe, 0, true, 3), true);
   assert.equal(sword.durability, 7);
+});
+
+test('近战向上和向下相差两层可打，三层高台即使落地有小数偏差也打不到', () => {
+  let hits = 0;
+  const foe = { y: 10, hurt() { hits++; } };
+  for (const side of [-1, 1]) {
+    const tick = melee();
+    assert.equal(tick(foe, 0, true, 4, 10 + side * 3), false);
+    assert.equal(tick(foe, 0, true, 4, 10 + side * 2), true);
+  }
+  assert.equal(hits, 2);
+  foe.y = 10.05;
+  assert.equal(melee()(foe, 0, true, 4, 13.01), false);
+  assert.equal(hits, 2);
+});
+
+test('高差超限清掉预输入，剑不磨损，玻璃锥不消耗，回到范围后可立即攻击', () => {
+  const sword = { id: SWORD_SAKURA, durability: 8 };
+  const tick = melee(sword);
+  const foe = { y: 0, hurt() {} };
+  assert.equal(tick(foe, 0, true), true);
+  assert.equal(tick(foe, 0.25, true), false);
+  foe.y = 3;
+  assert.equal(tick(foe, 0.08), false);
+  assert.equal(tick(foe, 0, true), false);
+  const cone = { id: GLASS_CONE, count: 2 };
+  assert.equal(melee(cone)(foe, 0, true), false);
+  assert.equal(cone.count, 2);
+  assert.equal(sword.durability, 7);
+  foe.y = 1;
+  assert.equal(tick(foe, 0), false);
+  assert.equal(tick(foe, 0, true), true);
+  assert.equal(sword.durability, 6);
+});
+
+test('同屏误伤也按双方脚下层数限制，向上和向下都不能跨三层', () => {
+  const visit = new VisitSync({});
+  const body = createBody(0, 10, 0);
+  for (const side of [-1, 1]) {
+    visit.peerPosition = () => ({ x: 0, y: 10 + side * 2, z: 0 });
+    assert.equal(visit.hitPeer(body, 0, side, 0, PVP.HIT_DISTANCE), true);
+    visit.peerPosition = () => ({ x: 0, y: 10 + side * 3, z: 0 });
+    assert.equal(visit.hitPeer(body, 0, side, 0, PVP.HIT_DISTANCE), false);
+  }
 });
 
 test('野外击退不能把怪物塞进墙里', () => {

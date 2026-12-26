@@ -167,7 +167,7 @@ export function saleConfirm(coins: number, selected: number[], destination: stri
     .join('');
   return `<h3>卖出 ${fmt(sum(selected))} 张卡</h3>
     <div class="rc-lines">${lines}</div>
-    <p>获得 <b>${price(cents)} 岛币</b>，${destination}余额将变为 <b>${fmt((Math.round(coins * 100) + cents) / 100)}</b>。</p>
+    <p>获得 <b>${price(cents)} 岛币</b>，${destination}余额将变为 <b data-sale-next>${fmt((Math.round(coins * 100) + cents) / 100)}</b>。</p>
     <p>${last ? `其中有 <b>${last} 种卡会卖光</b>。图鉴记录保留。` : ''}卖出后无法取回，不增加含金量。</p>
     <div class="rc-confirm"><button data-act="hide">取消</button>
       <button class="rc-cta" data-act="confirm-sell">确认卖出</button></div>`;

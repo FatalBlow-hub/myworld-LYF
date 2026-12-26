@@ -108,6 +108,7 @@ export const ARENA = {
 
 export const SAVE = {
   EVERY: 15, // 每隔几秒自动存一次档
+  WALLET_TIMEOUT_MS: 10_000, // 断网时允许后续的余额通知重新发起请求
 };
 
 

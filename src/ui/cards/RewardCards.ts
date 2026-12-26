@@ -2,6 +2,7 @@
 import './cards.css';
 import {
   CARDS,
+  saleCents,
   total,
   COST,
   type CardWallet,
@@ -9,6 +10,7 @@ import {
   type Operation,
 } from '../../../shared/rewardCards.mjs';
 import { CardSession } from './CardSession';
+import { accountWallet } from '../../core/walletSync';
 import {
   basket,
   collection,
@@ -40,6 +42,7 @@ export class RewardCards {
   private hits: Hit[] = [];
   private selected = CARDS.map(() => 0);
   private messageTimer?: number;
+  private stopWallet?: () => void;
   private oldFocus?: HTMLElement;
   private readonly guard = new MutationObserver(() => {
     this.root.inert = !!document.querySelector('#addict-lock,#addict-remind');
@@ -104,6 +107,20 @@ export class RewardCards {
       this.ready = true;
       this.root.dataset.playing = '';
       this.navigate('draw');
+      if (this.account) {
+        this.stopWallet = accountWallet?.subscribe((wallet) => {
+          session.wallet = wallet;
+          if (this.page !== 'sell' || this.busy) return;
+          this.refreshBasket();
+          // 只修改预计余额，保留玩家勾选的卡、弹窗滚动位置和焦点。
+          const label = this.popup.querySelector('[data-sale-next]');
+          if (label && !this.shade.hidden) {
+            const next = (Math.round(wallet.coins * 100) + saleCents(this.selected)) / 100;
+            label.textContent = next > 1_000_000 ? '超出岛币上限' : fmt(next);
+            this.get<HTMLButtonElement>('[data-act="confirm-sell"]').disabled = next > 1_000_000;
+          }
+        });
+      }
     } catch (err) {
       this.error(err);
     }
@@ -111,6 +128,7 @@ export class RewardCards {
 
   private error(err: unknown) {
     if (!this.root.isConnected) return;
+    this.stopWallet?.();
     this.ready = false;
     delete this.root.dataset.playing;
     this.session.close();
@@ -126,6 +144,7 @@ export class RewardCards {
   }
 
   private exit() {
+    this.stopWallet?.();
     this.session.close();
     this.guard.disconnect();
     clearTimeout(this.messageTimer);

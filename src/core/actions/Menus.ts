@@ -5,6 +5,7 @@ import { Auth, logout, probeAuth } from '../../ui/account/Auth';
 import { pullSettings } from '../../ui/account/Settings';
 import { AccountMenu, Menu } from '../../ui/panels/Menu';
 import { forgetLocalSales, localWallet, readCardSession } from '../cardWallet';
+import { connectWallet } from '../walletSync';
 import type { CardWallet } from '../../../shared/rewardCards.mjs';
 import { MAX_SLOTS, SaveData, deleteSave, listSaves, restoreBackups, setServerMode, syncServerSave } from '../Save';
 
@@ -64,6 +65,7 @@ export async function showLocalMenu(start: BeginGame, hallOk: boolean): Promise<
 /** 家长在游戏里设的强制项（禁创造）：游戏启动时拉一次，应用到开局
  *  服务端读档时也会覆盖，这里再应用一遍 = 「下次进游戏就生效」 */
 export interface GameConfig {
+  walletRev?: number;
   coins: number;
   cardSaleId?: number;
   everCreative: boolean;
@@ -73,7 +75,7 @@ export interface GameConfig {
 /** 拉家长配置：没登录或后端不在就当没设置，不挡正常玩 */
 async function fetchGameConfig(): Promise<GameConfig | null> {
   try {
-    const r = await fetch('/api/game/config');
+    const r = await fetch('/api/game/config', { cache: 'no-store' });
     if (!r.ok) return null;
     return (await r.json()) as GameConfig;
   } catch {
@@ -94,12 +96,15 @@ export async function showAccountMenu(name: string, begin: BeginGame): Promise<v
     wallet = newWallet;
     if (started) Object.assign(started, wallet);
   };
-  if (cfg?.cardSaleId && cfg.cardSaleId > (started?.cardSaleId ?? 0)) {
-    updateWallet({ coins: cfg.coins, cardSaleId: cfg.cardSaleId });
-  }
+  // 配置和小岛并发读取，取流水较新的那份。菜单停留期间也要接收其他设备的交易。
+  const latest = cfg && (!started || (cfg.walletRev ?? 0) > (started.walletRev ?? 0)) ? cfg : started;
+  const live = connectWallet(name, {
+    coins: latest?.coins ?? 0, cardSaleId: latest?.cardSaleId ?? 0, walletRev: latest?.walletRev ?? 0,
+  });
+  live.subscribe(updateWallet);
   new AccountMenu(
     {
-      onCardWallet: updateWallet,
+      onCardWallet: (next) => live.accept(next),
       onContinue: () => begin(started!.mode, started!, 1),
       onHall: () => begin(started!.mode, started!, 1, true),
       onPickMode: (mode) => {

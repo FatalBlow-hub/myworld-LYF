@@ -1,6 +1,7 @@
 /** 存档 — 把当前游戏打包成 JSON 存进浏览器，刷新/关掉页面后还能继续玩 */
 
 import * as THREE from 'three';
+import { uploadSave } from './walletSync';
 import { HUNGER, ISLAND_TYPES, LEGACY_ISLAND_MAP, pickIslandType, IslandType, SKATES } from '../config';
 import { Animal, AnimalKind } from '../entities/creatures/Animal';
 import { CharacterKind } from '../entities/creatures/Character';
@@ -132,6 +133,8 @@ export interface SaveData {
   coins?: number;
   /** 余额已经包含的最后一笔卖卡流水号 */
   cardSaleId?: number;
+  /** 读取云存档时的岛币流水号，用于和同时读取的账号配置比较新旧 */
+  walletRev?: number;
   /** 玩家形象（史蒂夫/艾力克斯）：旧档没有就按账号名固定挑一个，朋友访岛时看到的就是这个 */
   character?: CharacterKind;
   /** 已拥有的皮肤（售卖机买的；老档没有就只有默认两个） */
@@ -269,7 +272,7 @@ export function writeSave(slot: number, d: SaveData): void {
     // 浏览器存不下就算了，不炸游戏
   }
   // 双保险：登录账号玩时再传一份到服务器（存进 SQLite + saves/<账号>.json 备份）
-  if (serverOn) fetch(`/api/save/${slot}`, { method: 'POST', body: JSON.stringify(d) }).catch(() => {});
+  if (serverOn) uploadSave(`/api/save/${slot}`, d).catch(() => {});
 }
 
 /** 打开游戏时检查：浏览器里没档但 saves/ 文件夹里有备份 → 搬回来（清缓存后的救命稻草）

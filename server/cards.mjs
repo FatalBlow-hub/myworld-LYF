@@ -2,7 +2,18 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { openSession, valid, apply } from '../shared/rewardCards.mjs';
 
 // 与小岛分表。会话、扣卡、余额和新增机会一起提交，客户端不提交抽取结果或面值。
-export function attachCards({ db, currentUser, send, sendErr, readBody, limited, API_LIMIT, addict, gs }) {
+export function attachCards({
+  db,
+  currentUser,
+  send,
+  sendErr,
+  readBody,
+  limited,
+  API_LIMIT,
+  addict,
+  gs,
+  walletChanged,
+}) {
   const get = db.prepare('SELECT data FROM reward_cards WHERE user_id = ?');
   const put = db.prepare(`INSERT INTO reward_cards(user_id, data, updated_at) VALUES(?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`);
@@ -18,6 +29,7 @@ export function attachCards({ db, currentUser, send, sendErr, readBody, limited,
       if (!session || !valid(session.state)) return { error: '请重新打开卡册' };
       response = apply(session, request, now, randomInt, (cents) => gs.creditCardSale(id, cents));
       if (!response.state) return response;
+      if (request.kind === 'sync') response.wallet = gs.cardWallet(id);
     }
     put.run(id, JSON.stringify(session), Math.floor(now / 1000));
     return response;
@@ -34,6 +46,8 @@ export function attachCards({ db, currentUser, send, sendErr, readBody, limited,
     const request = await readBody(req);
     if (!request || request.account !== user.name) return sendErr(res, 409, '账号已改变，请刷新页面');
     const result = transact.immediate(user.id, request);
+    // 只有扣卡和入账都已提交，才通知同一账号的其余页面。
+    if (result.soldCents) walletChanged?.(user.id);
     send(res, result.error ? 409 : 200, result);
   };
 }

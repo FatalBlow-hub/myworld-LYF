@@ -5,14 +5,13 @@
 
 import * as THREE from 'three';
 import { BLOODZOMBIE, CORRUPT, GHOST, PLAYER, POTION, RAT, STARZOMBIE, WIND, ZOMBIE } from '../../config';
-import { raycastBlock } from '../../interact/BlockPicker';
 import { AIR, isSolid, LAVA, SLOW_NET, WATER } from '../../world/blocks/Block';
 import { World } from '../../world/World';
 import { heightAt } from '../../world/terrain/TerrainGen';
 import { collidesAABB, stepWalk } from '../../player/motion/Physics';
 import { rayHitBox } from '../objects/hitbox';
 import { TimedEffects } from '../../player/stats/TimedEffects';
-import { inMobAttackRange } from './attackRange';
+import { inMobAttackRange, meleeVisible } from './attackRange';
 import { isWindKind, windAct, windKindFor, windSees } from './wind';
 import { MobSkin } from './MobSkin';
 
@@ -93,8 +92,25 @@ export class Zombie {
   frozenT = 0;
   /** 踩到柳条陷阱被禁锢的剩余秒数（>0 时原地不动） */
   trapT = 0;
-  /** 被牵引绳索拴住了：不挠人，离主人超过 3 格就跟着走（2026-11-01 设定） */
-  leashed = false;
+  private roped = false;
+  /** 连续被打断了几次（挨打、抬手到一半被绳索拴住都算）；打出一下就清零 */
+  private interrupts = 0;
+  /** 这一次攻击免疫打断：连续被打断 ZOMBIE.INTERRUPTS_TO_ARMOR 次之后的那一下（2026-12-26 用户定） */
+  private windupArmored = false;
+  /** 刚挣脱绳索：Mobs 看到就去提示玩家，看完清掉 */
+  brokeFree = false;
+  /** 被牵引绳索拴住了：不挠人，离主人超过 3 格就跟着走（2026-11-01 设定）。
+   *  2026-12-26 用户定：拴着的怪挨玩家的打会自己挣脱（见 hurt）；抬手到一半被拴住算一次打断；
+   *  免疫打断的那一下正在出的时候拴不住——不然拴一下打一下、再拴一下，怪永远出手不了 */
+  get leashed(): boolean { return this.roped; }
+  set leashed(on: boolean) {
+    if (on === this.roped) return;
+    if (on && this.unstoppable) return;
+    this.roped = on;
+    if (on && this.windingUp) this.interruptWindup();
+  }
+  /** 正在出免疫打断的那一下：挨打拴不住也打不断，只能躲开或挡住 */
+  get unstoppable(): boolean { return this.windingUp && this.windupArmored; }
   /** 中的毒：每 every 秒扣 dmg 血，还剩 left 秒 */
   private poisons = new TimedEffects();
   /** 幽灵鬼的漂浮相位：每只错开一点，飘起来不会齐刷刷 */
@@ -111,7 +127,7 @@ export class Zombie {
     if(this.leashed||this.dead||this.frozenT>0||this.trapT>0)return '';
     if(isWindKind(this.kind))return this.windAggro && this.windThrowT<.68?'投掷':'';
     if(this.kind==='corrupt')return this.summonT<.7?'召唤':'';
-    if (this.windingUp) return '即将攻击';
+    if (this.windingUp) return this.windupArmored ? '不可打断' : '即将攻击';
     if(this.kind==='star'&&this.tpT<.45)return '瞬移';
     return !this.field && this.attackT < ZOMBIE.WINDUP ? '近身危险' : '';
   }
@@ -134,7 +150,10 @@ export class Zombie {
   /** 挨打：扣血 + 被打退一点 */
   hurt(dmg: number, fromYaw: number): void {
     this.skin.hit();
-    this.windupT = 0; // 已经举起的手被打断，下一次攻击必须重新准备
+    // 拴着的怪挨了玩家的打：自己把绳子挣开（2026-12-26 用户定，以前能拴住了慢慢打、白拿掉落物）
+    if (this.roped) { this.roped = false; this.brokeFree = true; }
+    // 已经举起的手被打断，下一次攻击必须重新准备；连续被打断够次数后的那一下不打断
+    if (this.windingUp && !this.windupArmored) this.interruptWindup();
     this.hp -= dmg;
     if (this.field) {
       this.recoilT = ZOMBIE.RECOIL_TIME;
@@ -258,7 +277,7 @@ export class Zombie {
     return inMobAttackRange(this.x, this.y, this.z, px, py, pz, this.usesZombieReach ? this.yaw : undefined);
   }
 
-  /** 野外从抬手到落爪都要够得到。射线取两者中心的位移，参数 1 正好走到目标。 */
+  /** 野外从抬手到落爪都要够得到、中间不隔着实心方块（遮挡判定见 attackRange.meleeVisible）。 */
   private melee(dt: number, world: World, px: number, py: number, pz: number, hostile: boolean): boolean {
     const ready = hostile && !this.leashed && this.damage > 0 && this.attackT <= 0;
     if (!ready || !this.inMeleeRange(px, py, pz)) {
@@ -266,8 +285,9 @@ export class Zombie {
       return false;
     }
     if (!this.field) return true;
-    const y = this.y + this.h / 2;
-    if (raycastBlock(world, this.x, y, this.z, px - this.x, py + PLAYER.HEIGHT / 2 - y, pz - this.z, 1, true)) {
+    // 遮挡和玩家用同一套（attackRange.meleeVisible）：玩家眼睛看得到它身上哪一点，它就能从那儿挠到玩家。
+    // 以前是「怪物中心 → 玩家中心」一条线，墙上的洞在眼睛高度时玩家打得着、怪挠不着
+    if (!meleeVisible(world, px, py + PLAYER.EYE, pz, this.x, this.y, this.z, this.w, this.h)) {
       this.windupT = 0;
       return false;
     }
@@ -275,7 +295,16 @@ export class Zombie {
     else this.windupT = Math.max(0, this.windupT - dt);
     if (this.windupT > 1e-9) return false;
     this.windupT = 0;
+    this.interrupts = 0;
+    this.windupArmored = false; // 这一下打出去了，连续打断重新数
     return true;
+  }
+
+  /** 抬手被打断（挨打 / 抬手到一半被绳索拴住）：这一次作废，连续打断次数 +1，够数后下一次攻击免疫打断 */
+  private interruptWindup(): void {
+    this.windupT = 0;
+    this.interrupts++;
+    this.windupArmored = this.interrupts >= ZOMBIE.INTERRUPTS_TO_ARMOR;
   }
 
   /** 没发现人时瞎逛：每 2~5 秒换个方向，撞到东西就转 90 度（普通僵尸和风怪共用） */

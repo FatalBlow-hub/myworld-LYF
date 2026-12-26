@@ -347,6 +347,7 @@ export interface S2CReservedMsg {
 }
 
 export type S2CMsg =
+  | { t: 'wallet.changed' }
   | S2CWelcomeMsg
   | S2CPongMsg
   | S2CAddictLockedMsg

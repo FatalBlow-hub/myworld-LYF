@@ -22,7 +22,7 @@ export type Album = {
   found: number[];
   recent: number[];
 };
-export type CardWallet = { coins: number; cardSaleId: number };
+export type CardWallet = { coins: number; cardSaleId: number; walletRev?: number };
 export type Session = {
   state: Album;
   token: string;

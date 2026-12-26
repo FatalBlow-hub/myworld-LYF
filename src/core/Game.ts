@@ -30,6 +30,7 @@ import { Hunger } from '../player/stats/Hunger';
 import { Inventory } from '../player/Inventory';
 import { pick, pickWater } from '../interact/BlockPicker';
 import { runMenuFlow } from './actions/Menus';
+import { accountWallet } from './walletSync';
 import type { CardWallet } from '../../shared/rewardCards.mjs';
 import { SceneRouter } from './systems/SceneRouter';
 import { SaveController } from './systems/SaveController';
@@ -84,7 +85,7 @@ import { BAG_GLASS, SNOW_BALL, isSolid, WAISTBAG_SLOT, WOLF_CLAW } from '../worl
 import { DIY_GOLD_PICKAXE } from '../world/recipes/GoldenItems';
 import { spawnDrop } from '../entities/objects/drops';
 import { ZOMBIE_NAMES } from '../entities/mobs/Zombie';
-import { inMobAttackRange } from '../entities/mobs/attackRange';
+import { inMobAttackRange, meleeRayBlocked } from '../entities/mobs/attackRange';
 import { FireSystem } from '../entities/objects/Fire';
 import { hurtPlayer } from '../player/stats/damage';
 import { NetClient } from '../net/Client';
@@ -379,6 +380,8 @@ export class Game {
       (z, px, py, pz) => this.balls.throwFromMob(z, px, py, pz),
       // 沙球 / 雪球的做法学会了没有：会了，风怪就改掉一本普通 DIY 手册
       (out) => this.book.hasRecipe(out),
+      // 被拴着的怪挨了玩家的打、挣脱了绳索：提示一句（它马上就能还手了）
+      (z) => this.hud!.showMessage(`${ZOMBIE_NAMES[z.kind]}挣脱了绳索！`, 1.5),
     );
     this.vehicles = new Vehicles(this.renderer.scene, this.mobs);
     this.challenge = this.createChallenge();
@@ -463,7 +466,10 @@ export class Game {
       islandType: () => this.islandType, date: () => this.day.date,
       coins: () => this.coins, setCoins: (v) => { this.coins = v; }, addCoins: (n) => this.addCoins(n),
       saveNow: () => this.saveNow(), clearScene: () => this.clearScene(),
-      restoreSaveState: (save) => { this.saves.restoreSaveState(save); },
+      restoreSaveState: (save) => {
+        // 从大厅、比赛回岛时随身余额会保留，流水号也跟着人走。
+        this.saves.restoreSaveState({ ...save, cardSaleId: this.saves.cardSaleId });
+      },
       restoreBody: (save) => this.saves.restoreBodyFromSave(save),
       islandSave: () => this.islandSave, saveSlot: () => this.saveSlot, hotbarSlot: () => this.slot,
       everCreative: () => this.everCreative, setEverCreative: (v) => { this.everCreative = v; },
@@ -494,6 +500,9 @@ export class Game {
       gone: '对方已掉线，申请作废了',
     };
     this.net = new NetClient(who !== 'off' && who.name ? who.name : undefined, {
+      onMessage: (msg) => {
+        if (msg.t === 'wallet.changed' || msg.t === 'welcome') void accountWallet?.refresh();
+      },
       onStatusChange: (status, prev) => {
         this.hud?.setNetState(status, status === 'connected' ? this.net?.getOnlineList() : []); // 断线时别再显示旧的幽灵名单
         if (status === 'connected' && this.router.consumePendingHall()) this.router.enterHall();
@@ -833,6 +842,20 @@ export class Game {
       this.hud?.showMessage(MOUSE.HINT, 4);
     }
     this.started = true;
+    accountWallet?.enterIsland(() => this.coins, (state) => {
+      const changed = this.coins !== state.coins;
+      const sold = state.cardSaleId > this.saves.cardSaleId;
+      this.saves.cardSaleId = state.cardSaleId;
+      if (this.islandSave) Object.assign(this.islandSave, state);
+      if (!changed) return;
+      this.coins = state.coins;
+      this.hud?.setCoins(this.coins);
+      this.economy.shopPanel.refreshCoins();
+      this.travelerSys.refreshWallet();
+      this.givePanel?.refreshCoins();
+      this.arenaPanel?.refreshCoins();
+      if (sold) this.hud?.showMessage('卖卡收入已同步', 2);
+    });
     this.saveNow();
     if (toHall) this.router.enterHallWhenReady();
     // 新手教程：菜单点「教程」强制开；或者没看过教程的新档自动弹（老档/看过的号不打扰）
@@ -1152,7 +1175,10 @@ export class Game {
       const potionHandled = knifeHandled || fishingHandled
         || (!riding && this.balls.handleInput(this.controller, this.inventory!, this.slot, body, hud))
         || (!riding && this.potions.handleInput(this.controller, this.inventory!, this.slot, body, hud, hit, this.highlight));
-      const aimed = mob && mob.dist <= blockDist ? mob : null;
+      // 近战遮挡和怪物用同一套射线（attackRange.meleeRayBlocked）：只看实心方块，不能隔着墙出拳；门、牌子、花草
+      // 点得到但不是实心，不挡近战。以前这里拿挖掘用的拾取射线比距离，隔着开着的门 / 花草打不到怪，怪却能挠人
+      // （2026-12-26 用户定：双方采用一致的近战遮挡判定）
+      const aimed = mob && !meleeRayBlocked(this.world, body.x, body.y + PLAYER.EYE, body.z, dx, dy, dz, mob.dist) ? mob : null;
       const target = !potionHandled && !riding ? aimed : null;
       const hpBefore = target?.mob.hp ?? 0;
       this.playerActions!.advanceTool(dt);
@@ -1176,7 +1202,7 @@ export class Game {
       // 误伤：岛主开了开关且同屏有人时，出拳打到对面小人就发「visit.hit」（伤害由对面自己结算）
       this.pvpHitCooldown = Math.max(0, this.pvpHitCooldown - dt);
       if (this.visitPerm?.friendly && this.visitSync.active && this.pvpHitCooldown <= 0 && this.controller.isDown('mine')
-        && this.visitSync.hitPeer(body.x, body.y + PLAYER.EYE, body.z, dx, dy, dz, PVP.HIT_DISTANCE)) {
+        && this.visitSync.hitPeer(body, dx, dy, dz, PVP.HIT_DISTANCE)) {
         this.pvpHitCooldown = PVP.HIT_COOLDOWN;
         this.net?.sendVisitHit();
         hud.showMessage('打到对方啦！', 0.8);

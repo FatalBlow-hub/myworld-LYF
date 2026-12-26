@@ -133,7 +133,7 @@ export class CombatHud {
           : target.warning;
     if (threat && !fuse) {
       const behind = (threat.x - body.x) * Math.sin(body.yaw) + (threat.z - body.z) * Math.cos(body.yaw) > 0;
-      warn = (behind ? '身后 · ' : '') + ZOMBIE_NAMES[threat.kind] + '即将攻击';
+      warn = (behind ? '身后 · ' : '') + ZOMBIE_NAMES[threat.kind] + threat.warning; // 「即将攻击」或免疫打断那一下的「不可打断」
     }
     const value = Math.max(0, Math.ceil(target.hp)),
       cap = target.fullHp;
